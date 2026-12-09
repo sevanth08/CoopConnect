@@ -1,0 +1,7 @@
+{
+  "title": "CoopConnect — Cooperative Gig Services",
+  "description": "A cooperative-owned service platform connecting verified local workers with households and community institutions.",
+  "language": "en",
+  "robots": { "index": false },
+  "accessibility": { "addBypassLinks": true }
+}
