@@ -1,51 +1,56 @@
 # CoopConnect — P73 Cooperative Gig Services Platform
 
-A React + TypeScript prototype for the P73 cooperative-owned household and community services platform.
+A React + TypeScript + Vite app for the P73 cooperative-owned household and community services platform. Google OAuth uses Supabase Auth. The customer, worker and admin workspaces load from the authenticated member's database role.
 
 ## Run locally
 
-Requirements: Node.js 20+ and npm.
+Requirements: Node.js 22+ and npm.
 
-```bash
-npm install
-npm run dev
-```
+1. Copy `.env.example` to `.env.local` and add your Supabase Project URL and publishable key.
+2. Run `npm install`.
+3. Run `npm run dev` and open the local URL printed by Vite.
 
-Open the local URL printed by Vite.
+## Required one-time Supabase setup
 
-## Prototype walkthrough
+1. Supabase Dashboard → SQL Editor → New query.
+2. Run the complete SQL file `supabase/migrations/202612090001_coopconnect.sql`.
+3. Authentication → Providers → Google: enable Google and configure the Google Client ID and Client Secret.
+4. Authentication → URL Configuration: set Site URL to your Vercel domain and allow the Vercel URL plus the local Vite URL (usually `http://localhost:5173/**`).
+5. Google Cloud OAuth Client: add the Vercel and localhost origins under Authorized JavaScript origins. Keep the Supabase `/auth/v1/callback` under Authorized redirect URIs.
+6. Vercel Project → Environment Variables: set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, then redeploy.
 
-1. **Customer workspace** — browse six service categories, search the sample worker directory, open a worker booking, choose a date/time, and submit a standard or priority request.
-2. **Cooperative worker workspace** — switch the workspace selector to Cooperative worker, review incoming jobs, accept a job, mark it complete, and inspect the earnings/welfare view.
-3. **Cooperative admin workspace** — switch to Cooperative admin, review the request queue, assign sample workers, inspect workforce profiles and payment allocation, and view a sample demand forecast.
-4. **Embedded modality concept** — the admin overview includes a simulated ESP32 cooperative safety node. The button changes the on-screen SOS state for demonstration; no physical ESP32 is connected.
+## Separate role portals and access
 
-## What is implemented vs simulated
+- `/login/customer` — customer sign-in.
+- `/login/worker` — cooperative worker sign-in.
+- `/login/admin` — cooperative admin sign-in.
+- `/` — workspace chooser.
 
-### Implemented in this front-end prototype
-- Customer, worker and cooperative-admin workspaces with navigation.
-- Search and category filtering across a sample worker directory.
-- Booking form with date, time, address and issue fields.
-- Booking records update in client-side state during the session.
-- Worker job status actions (accept / mark complete).
-- Transparent calculation using the example split in the P73 concept sheet: 75% worker, 10% cooperative fund, 15% platform operations.
-- Workforce, demand, welfare and payment prototype screens.
-- Responsive desktop and mobile layouts.
+All portals use Google OAuth. Selecting a portal does not grant permissions: the role is checked from `profiles.role` in Supabase. New Google users are created as customers by the database trigger.
 
-### Demonstration data / not connected to live services
-- Worker names, certifications, ratings, prices, distance and availability are sample records.
-- Distance matching is illustrative; live GPS is not connected.
-- Demand forecast is an illustrative chart; no trained AI model is connected.
-- Booking and job updates are local front-end state; there is no backend database or live worker notification.
-- Payments are calculated for display; no payment gateway or bank transfer is connected.
-- Welfare / insurance statuses are sample records; no insurer or benefits provider is connected.
-- SOS is a UI simulation; no ESP32 hardware is connected.
+To appoint the first admin: sign in once with the intended Google account, then use the commented admin promotion statement at the bottom of the migration, replacing the sample email with that exact account.
 
-## Suggested two-modality demonstration
+To onboard a worker: the worker signs in once, then the admin runs the commented worker promotion and `worker_profiles` insert at the bottom of the migration with the actual worker email, categories and skills.
 
-- **Figma Make UI/UX:** use this interactive app to demonstrate the customer → worker → cooperative-admin workflow.
-- **ESP32 hardware (separate physical build):** wire a momentary pushbutton to an ESP32 input and an LED/buzzer to represent the cooperative SOS node. For the first demonstration, show the physical button/indicator alongside the app's clearly labelled simulated SOS panel. Do not present the panel as a live hardware connection until an actual serial/network bridge is implemented and tested.
+## Implemented
 
-## Notes
+- Google sign-in, session persistence, sign-out and database-backed profiles.
+- Separate role entry URLs and database-verified customer/worker/admin workspaces.
+- Profile editing and live display of the signed-in name, avatar and email.
+- Persistent customer bookings, history and permitted cancellation.
+- Verified worker directory, search/category filters and worker booking requests.
+- Admin workforce directory, search and worker verification.
+- Admin assignment to verified worker profiles.
+- Worker accept → start work → complete workflow, with server-side role/status checks.
+- Completion creates accounting records using the P73 example split: 75% worker, 10% welfare, 15% operations.
+- Booking-derived demand summaries and payment CSV export.
 
-This is a prototype, not a production service marketplace. Before real deployment, add authentication, role-based access control, a backend/API, persistent data storage, verified worker onboarding, privacy/security controls, real location matching, payment integration and a tested hardware-to-app communication layer.
+## Boundaries
+
+- Payment splits are accounting allocations only. No payment gateway or bank transfer is connected.
+- GPS matching, predictive AI, live notifications, insurer integration and ESP32 communication are not connected. The SOS control is clearly labelled as a local demo.
+- Real service operations still need worker identity/certificate checks, privacy/security review, backups, monitoring and a proper admin onboarding process.
+
+## Environment variables
+
+`.env.local` is local-only and ignored by Git. Add the same variables in Vercel Environment Variables for deployed builds. Only the Supabase publishable key belongs in browser code; never put a service-role key or Google Client Secret in a `VITE_...` variable.

@@ -1,360 +1,359 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useAuth, type AppRole, type UserProfile } from './components/AuthGate'
+import { supabase } from './lib/supabase'
+import './app.css'
 
-type Role = 'customer' | 'worker' | 'admin'
 type Page = 'Overview' | 'Find workers' | 'My bookings' | 'My jobs' | 'Earnings & welfare' | 'Workforce' | 'Allocation desk' | 'Demand insights' | 'Payments'
-type Booking = {
-  id: string
-  service: string
-  worker: string
-  date: string
-  time: string
-  address: string
-  amount: number
-  status: 'Confirmed' | 'Awaiting assignment' | 'In progress' | 'Completed' | 'Emergency request'
-  priority?: boolean
-}
-
-type Worker = {
-  id: number
-  name: string
-  initials: string
-  service: string
-  category: string
-  rating: string
-  reviews: number
-  distance: string
-  experience: string
-  jobs: number
-  price: number
-  availability: string
-  tint: string
-  skills: string[]
-}
-
-const workers: Worker[] = [
-  { id: 1, name: 'Ravi Kumar', initials: 'RK', service: 'Electrician', category: 'Electrical', rating: '4.9', reviews: 128, distance: '2.1 km', experience: '8 years experience', jobs: 312, price: 750, availability: 'Available today', tint: 'mint', skills: ['Wiring', 'Fan repair', 'Switchboards'] },
-  { id: 2, name: 'Mahesh B.', initials: 'MB', service: 'Plumber', category: 'Plumbing', rating: '4.8', reviews: 96, distance: '1.4 km', experience: '6 years experience', jobs: 204, price: 650, availability: 'Available in 30 min', tint: 'blue', skills: ['Leak repair', 'Pipes', 'Fittings'] },
-  { id: 3, name: 'Asha Devi', initials: 'AD', service: 'Home cleaner', category: 'Cleaning', rating: '4.9', reviews: 87, distance: '3.0 km', experience: '5 years experience', jobs: 176, price: 550, availability: 'Available tomorrow', tint: 'peach', skills: ['Deep cleaning', 'Kitchen', 'Move-in'] },
-  { id: 4, name: 'Suresh N.', initials: 'SN', service: 'Carpenter', category: 'Carpentry', rating: '4.7', reviews: 74, distance: '2.8 km', experience: '10 years experience', jobs: 241, price: 800, availability: 'Available today', tint: 'lilac', skills: ['Furniture', 'Doors', 'Repairs'] },
-  { id: 5, name: 'Farhan Ali', initials: 'FA', service: 'Appliance technician', category: 'Repairs', rating: '4.8', reviews: 65, distance: '3.4 km', experience: '7 years experience', jobs: 153, price: 700, availability: 'Available today', tint: 'yellow', skills: ['Washing machine', 'Fridge', 'Mixer'] },
-  { id: 6, name: 'Lakshmi R.', initials: 'LR', service: 'Caregiver', category: 'Care', rating: '5.0', reviews: 42, distance: '4.2 km', experience: '9 years experience', jobs: 98, price: 900, availability: 'Available tomorrow', tint: 'rose', skills: ['Elder care', 'Companionship', 'Daily support'] },
-]
+type Worker = { profile_id: string; display_name: string; service_categories: string[]; skills: string[]; experience_years: number; hourly_rate: number; availability: string; service_area: string; bio: string; verified: boolean; rating: number; jobs_completed: number }
+type Booking = { id: string; customer_id: string; worker_id: string | null; preferred_worker_id: string | null; service_category: string; service_title: string; description: string; scheduled_date: string; scheduled_time: string; address: string; amount: number; status: 'requested' | 'emergency' | 'assigned' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; priority: boolean; created_at: string }
+type Payment = { id: string; booking_id: string; customer_id: string; worker_id: string; gross_amount: number; worker_share: number; welfare_share: number; operations_share: number; payment_status: string; created_at: string }
+type Welfare = { id: string; worker_id: string; booking_id: string; contribution_amount: number; created_at: string }
 
 const services = [
-  { name: 'Electrical', detail: 'Wiring, repairs & fittings', icon: 'ϟ', color: 'mint' },
-  { name: 'Plumbing', detail: 'Leaks, taps & pipe work', icon: '◉', color: 'blue' },
-  { name: 'Cleaning', detail: 'Home & deep cleaning', icon: '✳', color: 'peach' },
-  { name: 'Carpentry', detail: 'Furniture & woodwork', icon: '⌁', color: 'lilac' },
-  { name: 'Repairs', detail: 'Appliances & maintenance', icon: '⌘', color: 'yellow' },
-  { name: 'Care', detail: 'Trusted personal care', icon: '♡', color: 'rose' },
+  { name: 'Electrical', detail: 'Wiring, repairs & fittings', icon: 'ϟ', tint: 'mint' },
+  { name: 'Plumbing', detail: 'Leaks, taps & pipe work', icon: '◉', tint: 'blue' },
+  { name: 'Cleaning', detail: 'Home & deep cleaning', icon: '✳', tint: 'peach' },
+  { name: 'Carpentry', detail: 'Furniture & woodwork', icon: '⌁', tint: 'lilac' },
+  { name: 'Repairs', detail: 'Appliances & maintenance', icon: '⌘', tint: 'yellow' },
+  { name: 'Care', detail: 'Trusted personal care', icon: '♡', tint: 'rose' },
 ]
+const navigation: Record<AppRole, { label: Page; icon: string }[]> = {
+  customer: [{ label: 'Overview', icon: '⌂' }, { label: 'Find workers', icon: '⌕' }, { label: 'My bookings', icon: '▤' }],
+  worker: [{ label: 'Overview', icon: '⌂' }, { label: 'My jobs', icon: '▣' }, { label: 'Earnings & welfare', icon: '↗' }],
+  admin: [{ label: 'Overview', icon: '⌂' }, { label: 'Workforce', icon: '♙' }, { label: 'Allocation desk', icon: '⇄' }, { label: 'Demand insights', icon: '⌁' }, { label: 'Payments', icon: '₹' }],
+}
+const money = (value: number) => '₹' + Math.round(Number(value || 0)).toLocaleString('en-IN')
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || 'CC'
+const dateLabel = (value: string) => value ? new Date(value + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Date not set'
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
+const statusLabel = (status: Booking['status']) => ({ requested: 'Awaiting assignment', emergency: 'Emergency request', assigned: 'Assigned', accepted: 'Accepted', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled' }[status])
+const statusClass = (status: Booking['status']) => status === 'completed' ? 'success' : status === 'emergency' ? 'danger' : status === 'cancelled' ? 'muted' : status === 'in_progress' ? 'info' : 'pending'
+const roleName = (role: AppRole) => role === 'customer' ? 'Customer' : role === 'worker' ? 'Cooperative worker' : 'Cooperative admin'
 
-const initialBookings: Booking[] = [
-  { id: 'CC-2048', service: 'Electrical repair', worker: 'Ravi Kumar', date: 'Today, 9 Dec', time: '10:30 AM', address: '12th Main, Indiranagar', amount: 750, status: 'Confirmed' },
-  { id: 'CC-2041', service: 'Kitchen tap repair', worker: 'Mahesh B.', date: '11 Dec, Fri', time: '11:00 AM', address: 'Indiranagar, Bengaluru', amount: 650, status: 'Completed' },
-]
-
-const split = (amount: number) => ({ worker: amount * 0.75, welfare: amount * 0.1, cooperative: amount * 0.15 })
-const money = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`
-
-function App() {
-  const [role, setRole] = useState<Role>('customer')
+export default function App() {
+  const { session, profile, refreshProfile, signOut } = useAuth()
+  const role = profile.role
+  const email = session.user.email || profile.email
+  const displayName = profile.full_name || String(session.user.user_metadata?.full_name || session.user.user_metadata?.name || email.split('@')[0] || 'Member')
+  const avatar = profile.avatar_url || String(session.user.user_metadata?.avatar_url || session.user.user_metadata?.picture || '')
   const [page, setPage] = useState<Page>('Overview')
-  const [bookings, setBookings] = useState<Booking[]>(initialBookings)
-  const [selectedWorker, setSelectedWorker] = useState<Worker | null>(null)
-  const [bookingOpen, setBookingOpen] = useState(false)
-  const [emergencyOpen, setEmergencyOpen] = useState(false)
-  const [bookingDate, setBookingDate] = useState('Today, 9 Dec')
-  const [bookingTime, setBookingTime] = useState('10:30 AM')
-  const [bookingAddress, setBookingAddress] = useState('12th Main, Indiranagar')
-  const [bookingIssue, setBookingIssue] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState('All services')
-  const [search, setSearch] = useState('')
+  const [bookings, setBookings] = useState<Booking[]>([])
+  const [workers, setWorkers] = useState<Worker[]>([])
+  const [payments, setPayments] = useState<Payment[]>([])
+  const [welfare, setWelfare] = useState<Welfare[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [dbError, setDbError] = useState('')
   const [toast, setToast] = useState('')
-  const [forecastMode, setForecastMode] = useState<'week' | 'month'>('week')
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [bookingOpen, setBookingOpen] = useState(false)
+  const [bookingWorker, setBookingWorker] = useState<Worker | null>(null)
+  const [bookingCategory, setBookingCategory] = useState('Electrical')
+  const [bookingPriority, setBookingPriority] = useState(false)
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('All services')
+  const [workforceSearch, setWorkforceSearch] = useState('')
+  const [assignments, setAssignments] = useState<Record<string, string>>({})
+  const [period, setPeriod] = useState<'week' | 'month'>('week')
+  const [showSplit, setShowSplit] = useState(true)
   const [sosActive, setSosActive] = useState(false)
-  const [hardwareLog, setHardwareLog] = useState('No recent signal')
-  const [showFairSplit, setShowFairSplit] = useState(true)
+  const [sosText, setSosText] = useState('No demo signal sent')
 
-  const navByRole: Record<Role, { label: Page; icon: string }[]> = {
-    customer: [
-      { label: 'Overview', icon: '⌂' },
-      { label: 'Find workers', icon: '⌕' },
-      { label: 'My bookings', icon: '▤' },
-    ],
-    worker: [
-      { label: 'Overview', icon: '⌂' },
-      { label: 'My jobs', icon: '▣' },
-      { label: 'Earnings & welfare', icon: '↗' },
-    ],
-    admin: [
-      { label: 'Overview', icon: '⌂' },
-      { label: 'Workforce', icon: '♙' },
-      { label: 'Allocation desk', icon: '⇄' },
-      { label: 'Demand insights', icon: '⌁' },
-      { label: 'Payments', icon: '₹' },
-    ],
-  }
+  const refreshData = useCallback(async () => {
+    setLoading(true)
+    setDbError('')
+    const [bookingResult, workerResult, paymentResult, welfareResult] = await Promise.all([
+      supabase.from('bookings').select('*').order('created_at', { ascending: false }),
+      supabase.from('worker_profiles').select('*').order('display_name', { ascending: true }),
+      supabase.from('payments').select('*').order('created_at', { ascending: false }),
+      supabase.from('welfare_records').select('*').order('created_at', { ascending: false }),
+    ])
+    const error = bookingResult.error || workerResult.error || paymentResult.error || welfareResult.error
+    if (error) setDbError(error.message)
+    setBookings((bookingResult.data || []) as Booking[])
+    setWorkers((workerResult.data || []) as Worker[])
+    setPayments((paymentResult.data || []) as Payment[])
+    setWelfare((welfareResult.data || []) as Welfare[])
+    setLoading(false)
+  }, [])
 
-  const filteredWorkers = useMemo(() => workers.filter((worker) => {
-    const matchesCategory = categoryFilter === 'All services' || worker.category === categoryFilter
-    const matchesSearch = `${worker.name} ${worker.service} ${worker.skills.join(' ')}`.toLowerCase().includes(search.toLowerCase())
-    return matchesCategory && matchesSearch
-  }), [categoryFilter, search])
+  useEffect(() => { void refreshData() }, [refreshData, profile.id])
 
-  const navigate = (next: Page) => setPage(next)
-  const changeRole = (next: Role) => {
-    setRole(next)
-    setPage('Overview')
-  }
+  const verifiedWorkers = useMemo(() => workers.filter((worker) => worker.verified), [workers])
+  const visibleWorkers = useMemo(() => verifiedWorkers.filter((worker) => {
+    const categoryMatch = category === 'All services' || worker.service_categories.includes(category)
+    const haystack = (worker.display_name + ' ' + worker.service_categories.join(' ') + ' ' + worker.skills.join(' ')).toLowerCase()
+    return categoryMatch && haystack.includes(search.toLowerCase())
+  }), [verifiedWorkers, category, search])
+  const pendingBookings = bookings.filter((booking) => ['requested', 'emergency', 'assigned'].includes(booking.status))
+  const workerJobs = bookings.filter((booking) => booking.worker_id === profile.id && ['assigned', 'accepted', 'in_progress', 'completed'].includes(booking.status))
+  const myPayments = payments.filter((payment) => payment.worker_id === profile.id)
+  const myWelfare = welfare.filter((row) => row.worker_id === profile.id)
 
-  const openBooking = (worker: Worker, emergency = false) => {
-    setSelectedWorker(worker)
-    setEmergencyOpen(emergency)
-    setBookingIssue(emergency ? 'Urgent home service request' : '')
+  const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 4000) }
+  const openBooking = (worker: Worker | null, service = 'Electrical') => {
+    setBookingWorker(worker)
+    setBookingCategory(service)
+    setBookingPriority(false)
     setBookingOpen(true)
   }
 
-  const confirmBooking = () => {
-    if (!selectedWorker) return
-    const newBooking: Booking = {
-      id: `CC-${Math.floor(2100 + Math.random() * 700)}`,
-      service: `${selectedWorker.service} service`,
-      worker: selectedWorker.name,
-      date: bookingDate,
-      time: bookingTime,
-      address: bookingAddress,
-      amount: selectedWorker.price,
-      status: emergencyOpen ? 'Emergency request' : 'Awaiting assignment',
-      priority: emergencyOpen,
-    }
-    setBookings((current) => [newBooking, ...current])
+  const createBooking = async (draft: { category: string; title: string; description: string; date: string; time: string; address: string; amount: number; priority: boolean }) => {
+    setBusy(true)
+    const { error } = await supabase.from('bookings').insert({
+      customer_id: profile.id,
+      worker_id: null,
+      preferred_worker_id: bookingWorker?.profile_id || null,
+      service_category: draft.category,
+      service_title: draft.title,
+      description: draft.description,
+      scheduled_date: draft.date,
+      scheduled_time: draft.time,
+      address: draft.address,
+      amount: draft.amount,
+      status: draft.priority ? 'emergency' : 'requested',
+      priority: draft.priority,
+    })
+    setBusy(false)
+    if (error) { notify('Booking could not be saved: ' + error.message); return }
     setBookingOpen(false)
+    setBookingWorker(null)
+    setBookingPriority(false)
     setPage('My bookings')
-    setRole('customer')
-    setToast(emergencyOpen ? 'Emergency request sent to the cooperative desk.' : 'Booking request sent. The cooperative will confirm your worker.')
-    window.setTimeout(() => setToast(''), 3800)
+    notify(draft.priority ? 'Priority request saved for cooperative review.' : 'Your booking has been saved.')
+    await refreshData()
   }
 
-  const updateBookingStatus = (id: string, status: Booking['status']) => {
-    setBookings((current) => current.map((booking) => booking.id === id ? { ...booking, status } : booking))
-    setToast(status === 'Completed' ? 'Job marked complete. Earnings split is ready.' : 'Job status updated.')
-    window.setTimeout(() => setToast(''), 3200)
+  const updateJob = async (booking: Booking, nextStatus: 'accepted' | 'in_progress' | 'completed') => {
+    setBusy(true)
+    const { error } = await supabase.rpc('worker_update_booking_status', { p_booking_id: booking.id, p_status: nextStatus })
+    setBusy(false)
+    if (error) notify('Job update failed: ' + error.message)
+    else { notify('Job status changed to ' + statusLabel(nextStatus) + '.'); await refreshData() }
   }
 
-  const triggerHardware = () => {
-    const next = !sosActive
-    setSosActive(next)
-    setHardwareLog(next ? 'SOS test signal received · Demo mode' : 'SOS signal reset · Demo mode')
+  const assignJob = async (bookingId: string, workerId: string) => {
+    if (!workerId) { notify('Choose a verified worker first.'); return }
+    setBusy(true)
+    const { error } = await supabase.rpc('admin_assign_booking', { p_booking_id: bookingId, p_worker_id: workerId })
+    setBusy(false)
+    if (error) notify('Assignment failed: ' + error.message)
+    else { notify('Worker assigned. The job is now visible in their workspace.'); await refreshData() }
   }
 
-  const pageTitle = page === 'Overview' ? (role === 'customer' ? 'Good morning' : role === 'worker' ? 'Your workday' : 'Cooperative overview') : page
+  const cancelBooking = async (bookingId: string) => {
+    setBusy(true)
+    const { error } = await supabase.rpc('customer_cancel_booking', { p_booking_id: bookingId })
+    setBusy(false)
+    if (error) notify('Cancellation failed: ' + error.message)
+    else { notify('Booking cancelled.'); await refreshData() }
+  }
+
+  const setVerification = async (worker: Worker) => {
+    setBusy(true)
+    const { error } = await supabase.from('worker_profiles').update({ verified: !worker.verified }).eq('profile_id', worker.profile_id)
+    setBusy(false)
+    if (error) notify('Verification update failed: ' + error.message)
+    else { notify(worker.verified ? 'Worker verification removed.' : 'Worker verified.'); await refreshData() }
+  }
+
+  const title = page === 'Overview' ? (role === 'customer' ? 'Your community, at your service' : role === 'worker' ? 'Your workday' : 'Cooperative operations') : page
+  const subtitles: Record<Page, string> = {
+    Overview: role === 'customer' ? 'Find trusted local help while supporting fair work.' : role === 'worker' ? 'Your assigned jobs, earnings and member benefits.' : 'Manage requests, members and cooperative transparency.',
+    'Find workers': 'Browse verified cooperative members and request a service.',
+    'My bookings': 'Track service requests created by your signed-in account.',
+    'My jobs': 'Only jobs assigned to your worker account appear here.',
+    'Earnings & welfare': 'Your completed work and welfare allocations.',
+    Workforce: 'Manage worker profiles and verification status.',
+    'Allocation desk': 'Assign incoming requests to verified cooperative members.',
+    'Demand insights': 'Booking-derived service demand, not a simulated AI prediction.',
+    Payments: 'Completed jobs and the transparent 75 / 10 / 15 allocation.',
+  }
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand-lockup">
-          <div className="brand-mark">co</div>
-          <div><div className="brand-name">coopconnect</div><div className="brand-subtitle">WORKER-OWNED SERVICES</div></div>
-        </div>
-        <div className="workspace-label">WORKSPACE</div>
-        <div className="role-switcher">
-          <span className="role-icon">{role === 'customer' ? '⌂' : role === 'worker' ? '♙' : '▦'}</span>
-          <div className="role-select-wrap">
-            <span className="role-caption">Viewing as</span>
-            <select aria-label="Choose workspace" value={role} onChange={(event) => changeRole(event.target.value as Role)}>
-              <option value="customer">Customer</option>
-              <option value="worker">Cooperative worker</option>
-              <option value="admin">Cooperative admin</option>
-            </select>
-          </div>
-          <span className="chevron">⌄</span>
-        </div>
-        <div className="nav-heading">{role === 'customer' ? 'YOUR ACCOUNT' : role === 'worker' ? 'WORKER SPACE' : 'COOPERATIVE'}</div>
-        <nav className="side-nav" aria-label="Main navigation">
-          {navByRole[role].map((item) => (
-            <button key={item.label} className={`nav-item ${page === item.label ? 'active' : ''}`} onClick={() => navigate(item.label)}>
-              <span className="nav-icon">{item.icon}</span><span>{item.label}</span>
-              {item.label === 'My bookings' && bookings.length > 2 && <span className="nav-count">{bookings.length}</span>}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="location-card">
-            <div className="location-pin">⌖</div>
-            <div><strong>Indiranagar, Bengaluru</strong><span>Community service area</span></div>
-            <span className="online-dot" />
-          </div>
-          <div className="sidebar-note"><span className="heart-mark">♡</span><span>Every booking strengthens<br />our worker community.</span></div>
-          <div className="sidebar-footer">A cooperative-powered platform<br />© 2026 CoopConnect</div>
-        </div>
+    <div className="cc-layout">
+      <aside className="cc-sidebar">
+        <div className="cc-brand"><span className="cc-brand-mark">co</span><span><strong>coopconnect</strong><small>WORKER-OWNED SERVICES</small></span></div>
+        <div className="cc-side-label">YOUR WORKSPACE</div>
+        <div className="cc-role-card"><span className="cc-role-icon">{role === 'customer' ? '⌂' : role === 'worker' ? '✳' : '▦'}</span><span><small>Signed in as</small><strong>{roleName(role)}</strong><em>{email}</em></span></div>
+        <div className="cc-side-label cc-nav-label">{role === 'customer' ? 'CUSTOMER SPACE' : role === 'worker' ? 'WORKER SPACE' : 'COOPERATIVE ADMIN'}</div>
+        <nav className="cc-nav">{navigation[role].map((item) => <button key={item.label} className={'cc-nav-item ' + (page === item.label ? 'active' : '')} onClick={() => setPage(item.label)}><span>{item.icon}</span><strong>{item.label}</strong>{item.label === 'My bookings' && bookings.length > 0 && <i>{bookings.length}</i>}</button>)}</nav>
+        <div className="cc-sidebar-bottom"><div className="cc-community-card"><span>⌖</span><div><strong>{profile.address || 'Indiranagar, Bengaluru'}</strong><small>Saved service area</small></div></div><div className="cc-sidebar-note"><span>♡</span><p>Every booking strengthens our worker community.</p></div><div className="cc-sidebar-footer">A cooperative-powered platform<br />Fair work · Shared prosperity</div></div>
       </aside>
 
-      <main className="main-area">
-        <header className="topbar">
-          <div className="breadcrumb">CoopConnect <span>/</span> <strong>{page}</strong></div>
-          <div className="topbar-actions">
-            <div className="co-op-status"><span className="online-dot" /> Cooperative network active</div>
-            <button className="icon-button" aria-label="Notifications" onClick={() => setToast('You are all caught up on notifications.')}>♧<i /></button>
-            <div className="user-chip"><div className="user-avatar">{role === 'customer' ? 'SP' : role === 'worker' ? 'RK' : 'AD'}</div><div><strong>{role === 'customer' ? 'Sevanth P.' : role === 'worker' ? 'Ravi Kumar' : 'Admin team'}</strong><span>{role === 'customer' ? 'Community member' : role === 'worker' ? 'Verified electrician' : 'Federation admin'}</span></div></div>
+      <section className="cc-main">
+        <header className="cc-topbar">
+          <div className="cc-breadcrumb">CoopConnect <span>/</span> <strong>{page}</strong></div>
+          <div className="cc-top-actions">
+            <span className="cc-network"><i /> Secure cooperative workspace</span>
+            <button className="cc-icon-button" title="Notifications" onClick={() => notify('You are up to date. New bookings and assignments appear in this workspace.')}>♧</button>
+            <button className="cc-profile-button" onClick={() => setProfileOpen(true)} title="Edit your profile">{avatar ? <img src={avatar} alt="" /> : <span className="cc-avatar">{initials(displayName)}</span>}<span><strong>{displayName}</strong><small>{email}</small></span><b>⌄</b></button>
+            <button className="cc-signout" onClick={() => void signOut()}>Sign out</button>
           </div>
         </header>
-
-        <div className="content-wrap">
-          <div className="page-heading-row">
-            <div><div className="eyebrow">{role === 'customer' ? 'YOUR COMMUNITY, AT YOUR SERVICE' : role === 'worker' ? 'YOUR COOPERATIVE WORKSPACE' : 'LABOUR COOPERATIVE FEDERATION'}</div><h1>{pageTitle}{page === 'Overview' && <span className="wave">{role === 'customer' ? ', Sevanth' : role === 'worker' ? ', Ravi' : ''}</span>}</h1><p className="page-subtitle">{getPageSubtitle(role, page)}</p></div>
-            {role === 'customer' && <button className="button button-primary heading-action" onClick={() => navigate('Find workers')}><span>＋</span> Book a service</button>}
-            {role === 'worker' && <div className="verified-pill"><span>✓</span> Verified worker</div>}
-            {role === 'admin' && <div className="live-pill"><span className="online-dot" /> Live cooperative overview</div>}
+        <main className="cc-content">
+          <div className="cc-page-heading"><div><div className="cc-eyebrow">{role === 'customer' ? 'YOUR COMMUNITY, AT YOUR SERVICE' : role === 'worker' ? 'YOUR COOPERATIVE WORKSPACE' : 'LABOUR COOPERATIVE FEDERATION'}</div><h1>{title}{page === 'Overview' ? <span>, {displayName.split(' ')[0]}</span> : null}</h1><p>{subtitles[page]}</p></div>
+            {role === 'customer' && page === 'Overview' && <button className="cc-button cc-primary" onClick={() => setPage('Find workers')}>＋ Book a service</button>}
+            {role === 'admin' && page === 'Payments' && <button className="cc-button cc-secondary" onClick={() => exportPayments(payments)}>↓ Export CSV</button>}
           </div>
+          {dbError && <div className="cc-alert cc-alert-error"><strong>Supabase request error:</strong> {dbError}<button onClick={() => void refreshData()}>Retry</button></div>}
+          {loading && <div className="cc-loading-inline"><span className="cc-spinner" /> Loading your saved workspace data…</div>}
 
-          {role === 'customer' && page === 'Overview' && <CustomerOverview onFind={() => navigate('Find workers')} onBook={openBooking} onEmergency={(worker) => openBooking(worker, true)} bookings={bookings} />}
-          {role === 'customer' && page === 'Find workers' && <FindWorkers workers={filteredWorkers} categoryFilter={categoryFilter} setCategoryFilter={setCategoryFilter} search={search} setSearch={setSearch} onBook={openBooking} />}
-          {role === 'customer' && page === 'My bookings' && <CustomerBookings bookings={bookings} onFind={() => navigate('Find workers')} />}
+          {!loading && role === 'customer' && page === 'Overview' && <CustomerOverview name={displayName} bookings={bookings} workers={verifiedWorkers} onFind={() => setPage('Find workers')} onBook={(worker) => openBooking(worker, worker.service_categories[0] || 'Repairs')} onService={(service) => openBooking(null, service)} />}
+          {!loading && role === 'customer' && page === 'Find workers' && <FindWorkers workers={visibleWorkers} search={search} setSearch={setSearch} category={category} setCategory={setCategory} onBook={(worker) => openBooking(worker, worker.service_categories[0] || 'Repairs')} />}
+          {!loading && role === 'customer' && page === 'My bookings' && <CustomerBookings bookings={bookings} workers={workers} onFind={() => setPage('Find workers')} onCancel={cancelBooking} busy={busy} />}
 
-          {role === 'worker' && page === 'Overview' && <WorkerOverview bookings={bookings} onUpdate={updateBookingStatus} onNavigate={navigate} />}
-          {role === 'worker' && page === 'My jobs' && <WorkerJobs bookings={bookings} onUpdate={updateBookingStatus} />}
-          {role === 'worker' && page === 'Earnings & welfare' && <WorkerWelfare bookings={bookings} />}
+          {!loading && role === 'worker' && page === 'Overview' && <WorkerOverview name={displayName} profile={profile} bookings={workerJobs} payments={myPayments} welfare={myWelfare} onNavigate={setPage} onUpdate={updateJob} busy={busy} />}
+          {!loading && role === 'worker' && page === 'My jobs' && <WorkerJobs bookings={workerJobs} onUpdate={updateJob} busy={busy} />}
+          {!loading && role === 'worker' && page === 'Earnings & welfare' && <WorkerWelfare payments={myPayments} welfare={myWelfare} />}
 
-          {role === 'admin' && page === 'Overview' && <AdminOverview bookings={bookings} onNavigate={navigate} sosActive={sosActive} onHardware={triggerHardware} hardwareLog={hardwareLog} />}
-          {role === 'admin' && page === 'Workforce' && <Workforce />}
-          {role === 'admin' && page === 'Allocation desk' && <AllocationDesk bookings={bookings} onUpdate={updateBookingStatus} />}
-          {role === 'admin' && page === 'Demand insights' && <DemandInsights mode={forecastMode} setMode={setForecastMode} />}
-          {role === 'admin' && page === 'Payments' && <Payments bookings={bookings} showFairSplit={showFairSplit} setShowFairSplit={setShowFairSplit} />}
+          {!loading && role === 'admin' && page === 'Overview' && <AdminOverview bookings={bookings} workers={workers} onNavigate={setPage} sosActive={sosActive} sosText={sosText} onSos={() => { const next = !sosActive; setSosActive(next); setSosText(next ? 'Demo SOS toggled at ' + new Date().toLocaleTimeString() : 'Demo signal reset at ' + new Date().toLocaleTimeString()); notify(next ? 'Local SOS demo triggered. No ESP32 signal was sent.' : 'SOS demo reset.') }} />}
+          {!loading && role === 'admin' && page === 'Workforce' && <Workforce workers={workers.filter((worker) => (worker.display_name + ' ' + worker.service_categories.join(' ') + ' ' + worker.skills.join(' ')).toLowerCase().includes(workforceSearch.toLowerCase()))} search={workforceSearch} setSearch={setWorkforceSearch} onVerify={setVerification} busy={busy} />}
+          {!loading && role === 'admin' && page === 'Allocation desk' && <AllocationDesk bookings={pendingBookings} workers={verifiedWorkers} choices={assignments} setChoice={(id, value) => setAssignments((current) => ({ ...current, [id]: value }))} onAssign={assignJob} busy={busy} />}
+          {!loading && role === 'admin' && page === 'Demand insights' && <DemandInsights bookings={bookings} period={period} setPeriod={setPeriod} />}
+          {!loading && role === 'admin' && page === 'Payments' && <Payments payments={payments} showSplit={showSplit} setShowSplit={setShowSplit} />}
 
-          <footer className="content-footer"><span>Built on cooperative values</span><span>Fair work · Shared prosperity · Community trust</span></footer>
-        </div>
-      </main>
+          <footer className="cc-footer"><span>Built on cooperative values</span><span>Fair work · Shared prosperity · Community trust</span></footer>
+        </main>
+      </section>
 
-      {bookingOpen && selectedWorker && <BookingModal worker={selectedWorker} emergency={emergencyOpen} date={bookingDate} setDate={setBookingDate} time={bookingTime} setTime={setBookingTime} address={bookingAddress} setAddress={setBookingAddress} issue={bookingIssue} setIssue={setBookingIssue} onClose={() => setBookingOpen(false)} onConfirm={confirmBooking} />}
-      {toast && <div className="toast"><span className="toast-check">✓</span>{toast}<button onClick={() => setToast('')} aria-label="Dismiss notification">×</button></div>}
+      {profileOpen && <ProfileDialog profile={profile} role={role} worker={workers.find((row) => row.profile_id === profile.id) || null} onClose={() => setProfileOpen(false)} onSaved={async () => { await refreshProfile(); await refreshData(); setProfileOpen(false); notify('Your profile has been saved.') }} />}
+      {bookingOpen && role === 'customer' && <BookingDialog worker={bookingWorker} category={bookingCategory} priority={bookingPriority} busy={busy} setPriority={setBookingPriority} onClose={() => setBookingOpen(false)} onSubmit={createBooking} />}
+      {toast && <div className="cc-toast"><span>✓</span><p>{toast}</p><button onClick={() => setToast('')}>×</button></div>}
     </div>
   )
 }
 
-function getPageSubtitle(role: Role, page: Page) {
-  if (page !== 'Overview') {
-    const descriptions: Partial<Record<Page, string>> = {
-      'Find workers': 'Find skilled, verified cooperative members near your neighbourhood.',
-      'My bookings': 'Keep track of your service requests and appointments.',
-      'My jobs': 'Review new assignments and keep your service status up to date.',
-      'Earnings & welfare': 'A clear view of your earnings, savings and member benefits.',
-      Workforce: 'A verified directory of skilled cooperative members.',
-      'Allocation desk': 'Match incoming service requests with available, nearby workers.',
-      'Demand insights': 'Use the planning preview to prepare the cooperative workforce.',
-      Payments: 'Transparent job-value distribution across workers and the cooperative.',
-    }
-    return descriptions[page] || ''
-  }
-  if (role === 'customer') return 'Find reliable local help while supporting fair work in your community.'
-  if (role === 'worker') return 'Your skills power the community. Here’s what’s happening today.'
-  return 'A shared view of bookings, member livelihoods and local service demand.'
-}
-
-function CustomerOverview({ onFind, onBook, onEmergency, bookings }: { onFind: () => void; onBook: (worker: Worker) => void; onEmergency: (worker: Worker) => void; bookings: Booking[] }) {
-  const active = bookings.find((booking) => booking.status !== 'Completed')
-  return <div className="dashboard-stack">
-    <section className="hero-card">
-      <div className="hero-copy"><div className="hero-kicker"><span className="sparkle">✳</span> PEOPLE FIRST. ALWAYS.</div><h2>Good work starts<br />with <em>good people.</em></h2><p>Book trusted local professionals, knowing every service supports a fairer livelihood for cooperative workers.</p><div className="hero-actions"><button className="button button-light" onClick={onFind}>Find a worker <span>↗</span></button><span className="hero-trust"><span className="avatar-stack"><i>R</i><i>M</i><i>A</i></span> Trusted by your neighbourhood</span></div></div>
-      <div className="hero-art"><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-figure"><div className="figure-head"/><div className="figure-body"/><div className="figure-tool">✳</div></div><div className="hero-floating-card"><span className="float-check">✓</span><div><strong>Verified & local</strong><small>Community recommended</small></div></div><div className="hero-art-caption">SKILLED HANDS, STRONGER COMMUNITIES</div></div>
-      <div className="hero-blob" />
-    </section>
-
-    <section className="quick-stats">
-      <div className="quick-stat"><span className="stat-icon mint-icon">♙</span><div><strong>240+</strong><span>Verified workers</span></div></div>
-      <div className="quick-stat"><span className="stat-icon blue-icon">✦</span><div><strong>4.8 / 5</strong><span>Community rating</span></div></div>
-      <div className="quick-stat"><span className="stat-icon peach-icon">♡</span><div><strong>₹1.2L+</strong><span>Worker earnings this month</span></div></div>
-      <div className="quick-stat"><span className="stat-icon lilac-icon">⌖</span><div><strong>3.5 km</strong><span>Average service radius</span></div></div>
-    </section>
-
-    <section className="section-block">
-      <div className="section-heading"><div><div className="eyebrow">WHAT DO YOU NEED?</div><h2>Services for everyday life</h2><p>Skilled help, close to home.</p></div><button className="text-link" onClick={onFind}>Explore all services <span>→</span></button></div>
-      <div className="service-grid">{services.map((service) => <button key={service.name} className="service-card" onClick={onFind}><div className={`service-art ${service.color}`}><span>{service.icon}</span><i className="service-arrow">↗</i></div><strong>{service.name}</strong><small>{service.detail}</small></button>)}</div>
-    </section>
-
-    <section className="section-block worker-section">
-      <div className="section-heading"><div><div className="eyebrow">COMMUNITY FAVOURITES</div><h2>Meet your neighbourhood experts</h2><p>Verified skills. Fair rates. People you can trust.</p></div><button className="text-link" onClick={onFind}>View all workers <span>→</span></button></div>
-      <div className="worker-grid">{workers.slice(0, 3).map((worker) => <WorkerCard key={worker.id} worker={worker} onBook={() => onBook(worker)} />)}</div>
-    </section>
-
-    <section className="bottom-feature-grid">
-      <div className="next-booking-card"><div className="card-overline">YOUR NEXT APPOINTMENT</div>{active ? <><div className="appointment-title"><div className="appointment-icon">ϟ</div><div><strong>{active.service}</strong><span>with {active.worker}</span></div><span className="status-chip">{active.status}</span></div><div className="appointment-meta"><span>▦ {active.date}</span><span>◷ {active.time}</span><span>⌖ {active.address}</span></div></> : <div className="empty-booking">No upcoming bookings. Find a local expert to get started.</div>}<div className="card-bottom-link"><span>Need to make a change?</span><button onClick={onFind}>Manage bookings →</button></div></div>
-      <div className="emergency-card"><div className="emergency-icon">!</div><div><div className="card-overline">HERE WHEN YOU NEED US</div><h3>Something urgent?</h3><p>Request priority help from available cooperative workers in your area.</p><button className="emergency-link" onClick={() => onEmergency(workers[0])}>Request emergency service <span>↗</span></button></div><div className="emergency-watermark">+</div></div>
-    </section>
+function CustomerOverview({ name, bookings, workers, onFind, onBook, onService }: { name: string; bookings: Booking[]; workers: Worker[]; onFind: () => void; onBook: (worker: Worker) => void; onService: (service: string) => void }) {
+  const active = bookings.filter((booking) => !['completed','cancelled'].includes(booking.status))
+  return <div className="cc-stack">
+    <section className="cc-hero cc-customer-hero"><div><span className="cc-hero-kicker">PEOPLE FIRST. ALWAYS.</span><h2>Good work starts<br />with <em>good people.</em></h2><p>Welcome, {name}. Book verified local professionals while supporting fair cooperative livelihoods.</p><div className="cc-hero-actions"><button className="cc-button cc-light" onClick={onFind}>Find a worker ↗</button><span className="cc-trust-note">✓ Cooperative-managed · Transparent rates</span></div></div><div className="cc-hero-art"><span className="cc-art-circle"/><span className="cc-art-person">✳</span><span className="cc-art-float">Verified & local</span></div></section>
+    <div className="cc-stat-grid"><Stat label="YOUR REQUESTS" value={String(bookings.length).padStart(2,'0')} note="Saved to your account" icon="▤"/><Stat label="ACTIVE REQUESTS" value={String(active.length).padStart(2,'0')} note="Being handled by the cooperative" icon="◷"/><Stat label="COMPLETED SERVICES" value={String(bookings.filter((b) => b.status === 'completed').length).padStart(2,'0')} note="Your service history" icon="✓"/><Stat label="VERIFIED WORKERS" value={String(workers.length).padStart(2,'0')} note="Directory members available" icon="♙"/></div>
+    <section className="cc-section"><SectionTitle eyebrow="WHAT DO YOU NEED?" title="Services for everyday life" subtitle="Choose a service to create a booking." action={<button className="cc-link" onClick={onFind}>Explore workers →</button>}/><div className="cc-service-grid">{services.map((service) => <button className="cc-service-card" key={service.name} onClick={() => onService(service.name)}><span className={'cc-service-icon ' + service.tint}>{service.icon}</span><strong>{service.name}</strong><small>{service.detail}</small><i>↗</i></button>)}</div></section>
+    <section className="cc-section"><SectionTitle eyebrow="VERIFIED MEMBERS" title="Meet your neighbourhood experts" subtitle="Profiles and indicative rates are maintained by the cooperative." action={<button className="cc-link" onClick={onFind}>View all →</button>}/>{workers.length ? <div className="cc-worker-grid">{workers.slice(0,3).map((worker) => <WorkerCard worker={worker} key={worker.profile_id} onBook={() => onBook(worker)}/>)}</div> : <Empty title="Worker directory is being prepared" text="Verified members appear here when an administrator creates their worker profiles."/>}</section>
+    <section className="cc-section"><SectionTitle eyebrow="YOUR ACCOUNT" title="Recent bookings" subtitle="Your requests stay connected to your Google account." action={<button className="cc-link" onClick={onFind}>Book again →</button>}/><div className="cc-panel">{bookings.slice(0,3).map((booking) => <BookingLine key={booking.id} booking={booking}/>)}{bookings.length === 0 && <Empty title="No bookings yet" text="Choose a service above to create your first request."/>}</div></section>
+    <div className="cc-note">Priority requests are flagged for cooperative review. Live GPS dispatch and emergency response are not connected.</div>
   </div>
 }
 
+function FindWorkers({ workers, search, setSearch, category, setCategory, onBook }: { workers: Worker[]; search: string; setSearch: (v: string) => void; category: string; setCategory: (v: string) => void; onBook: (worker: Worker) => void }) {
+  return <div className="cc-stack"><div className="cc-search-panel"><label className="cc-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search worker, service or skill…"/></label><label className="cc-select-label">Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option>All services</option>{services.map((service) => <option key={service.name}>{service.name}</option>)}</select></label></div><div className="cc-results-head"><div><h2>{workers.length} verified worker(s)</h2><p>Loaded from the cooperative database.</p></div><span className="cc-badge">Verified profiles only</span></div>{workers.length ? <div className="cc-worker-grid cc-large-grid">{workers.map((worker) => <WorkerCard key={worker.profile_id} worker={worker} onBook={() => onBook(worker)}/>)}</div> : <Empty title="No matching workers" text="Try another category or ask the cooperative admin to add verified worker profiles."/>}</div>
+}
+
 function WorkerCard({ worker, onBook }: { worker: Worker; onBook: () => void }) {
-  return <article className="worker-card"><div className="worker-card-top"><div className={`worker-avatar ${worker.tint}`}>{worker.initials}</div><div className="worker-identity"><strong>{worker.name}</strong><span>{worker.service}</span><small className="verified-line"><span>✓</span> ID & skills verified</small></div><span className="rating">★ {worker.rating}</span></div><div className="worker-card-details"><span>⌖ {worker.distance} away</span><span>◷ {worker.experience}</span></div><div className="worker-card-footer"><div><strong>From {money(worker.price)}</strong><small>Fair cooperative rate</small></div><button className="button button-outline" onClick={onBook}>Book <span>→</span></button></div></article>
+  return <article className="cc-worker-card"><div className="cc-worker-top"><span className="cc-worker-avatar">{initials(worker.display_name)}</span><div><strong>{worker.display_name}</strong><small>{worker.service_categories.join(' · ')}</small><span className="cc-verified">✓ Verified cooperative member</span></div><b>★ {Number(worker.rating || 0).toFixed(1)}</b></div><p>{worker.bio || worker.skills.join(' · ') || 'Skilled cooperative worker.'}</p><div className="cc-worker-meta"><span>⌖ {worker.service_area}</span><span>◷ {worker.experience_years} year(s)</span></div><div className="cc-worker-skills">{worker.skills.slice(0,4).map((skill) => <i key={skill}>{skill}</i>)}</div><div className="cc-worker-footer"><span><strong>{money(Number(worker.hourly_rate))}</strong><small>Indicative cooperative rate</small></span><button className="cc-button cc-primary" onClick={onBook}>Request worker →</button></div></article>
 }
 
-function FindWorkers({ workers: visible, categoryFilter, setCategoryFilter, search, setSearch, onBook }: { workers: Worker[]; categoryFilter: string; setCategoryFilter: (v: string) => void; search: string; setSearch: (v: string) => void; onBook: (worker: Worker) => void }) {
-  return <div className="dashboard-stack"><div className="search-panel"><div className="search-box"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search a service, skill or worker..." /><kbd>⌘ K</kbd></div><div className="search-location"><span>⌖</span><div><small>YOUR LOCATION</small><strong>Indiranagar, Bengaluru</strong></div><span className="chevron">⌄</span></div></div><div className="filter-row"><span>Filter by service</span>{['All services', ...services.map((service) => service.name)].map((name) => <button key={name} className={`filter-chip ${categoryFilter === name ? 'selected' : ''}`} onClick={() => setCategoryFilter(name)}>{name}</button>)}</div><div className="results-heading"><div><h2>{visible.length} verified workers nearby</h2><p>Sorted by availability and distance · Sample location data</p></div><span className="sort-select">Recommended match⌄</span></div><div className="worker-grid large-workers">{visible.map((worker) => <WorkerCard key={worker.id} worker={worker} onBook={() => onBook(worker)} />)}{visible.length === 0 && <div className="empty-state">No workers found for this search. Try another service or skill.</div>}</div><div className="notice-bar"><span>ⓘ</span> Distances and availability shown here are sample prototype data. Live GPS matching is not connected.</div></div>
+function CustomerBookings({ bookings, workers, onFind, onCancel, busy }: { bookings: Booking[]; workers: Worker[]; onFind: () => void; onCancel: (id: string) => void; busy: boolean }) {
+  const workerMap = new Map(workers.map((worker) => [worker.profile_id, worker.display_name]))
+  const active = bookings.filter((booking) => !['completed','cancelled'].includes(booking.status)).length
+  return <div className="cc-stack"><div className="cc-stat-grid cc-three"><Stat label="ALL REQUESTS" value={String(bookings.length).padStart(2,'0')} note="Your booking history" icon="▤"/><Stat label="ACTIVE" value={String(active).padStart(2,'0')} note="Not yet completed" icon="◷"/><Stat label="COMPLETED" value={String(bookings.filter((b) => b.status === 'completed').length).padStart(2,'0')} note="Finished services" icon="✓"/></div><section className="cc-panel"><div className="cc-panel-head"><div><h2>Your service requests</h2><p>Requests are private to your customer account.</p></div><button className="cc-button cc-primary" onClick={onFind}>＋ New booking</button></div>{bookings.map((booking) => <div className="cc-booking-line" key={booking.id}><span className={'cc-booking-symbol ' + (booking.priority ? 'urgent' : '')}>{booking.priority ? '!' : '⌂'}</span><div className="cc-booking-main"><strong>{booking.service_title}</strong><small>{booking.id.slice(0,8)} · {workerMap.get(booking.worker_id || '') || 'Awaiting worker assignment'}</small><small>⌖ {booking.address}</small>{booking.description && <p>{booking.description}</p>}</div><div className="cc-booking-date"><strong>{dateLabel(booking.scheduled_date)}</strong><small>{booking.scheduled_time}</small></div><div className="cc-booking-end"><span className={'cc-status ' + statusClass(booking.status)}>{statusLabel(booking.status)}</span><strong>{money(Number(booking.amount))}</strong>{['requested','emergency','assigned'].includes(booking.status) && <button className="cc-text-danger" disabled={busy} onClick={() => onCancel(booking.id)}>Cancel request</button>}</div></div>)}{bookings.length === 0 && <Empty title="No bookings yet" text="Find a verified local worker and create your first request."/>}</section></div>
 }
 
-function CustomerBookings({ bookings, onFind }: { bookings: Booking[]; onFind: () => void }) {
-  return <div className="dashboard-stack"><div className="booking-summary-row"><div className="summary-tile"><span>ALL REQUESTS</span><strong>{bookings.length.toString().padStart(2, '0')}</strong></div><div className="summary-tile"><span>IN PROGRESS</span><strong>{bookings.filter((booking) => booking.status !== 'Completed').length.toString().padStart(2, '0')}</strong></div><div className="summary-tile"><span>COMPLETED</span><strong>{bookings.filter((booking) => booking.status === 'Completed').length.toString().padStart(2, '0')}</strong></div></div><div className="list-panel"><div className="panel-heading"><div><h2>Your service requests</h2><p>Every booking is routed through your cooperative.</p></div><button className="button button-primary" onClick={onFind}>＋ New booking</button></div>{bookings.map((booking) => <BookingRow key={booking.id} booking={booking} />)}</div></div>
+function WorkerOverview({ name, profile, bookings, payments, welfare, onNavigate, onUpdate, busy }: { name: string; profile: UserProfile; bookings: Booking[]; payments: Payment[]; welfare: Welfare[]; onNavigate: (page: Page) => void; onUpdate: (booking: Booking, status: 'accepted' | 'in_progress' | 'completed') => void; busy: boolean }) {
+  const open = bookings.filter((booking) => booking.worker_id === profile.id && !['completed','cancelled'].includes(booking.status))
+  const earnings = payments.reduce((sum, row) => sum + Number(row.worker_share), 0)
+  const saved = welfare.reduce((sum, row) => sum + Number(row.contribution_amount), 0)
+  return <div className="cc-stack"><section className="cc-hero cc-worker-hero"><div><span className="cc-hero-kicker">YOUR SKILLS POWER THE COMMUNITY</span><h2>Your work matters,<br/><em>{name.split(' ')[0]}.</em></h2><p>Only jobs assigned to your verified cooperative account appear here.</p><button className="cc-button cc-light" onClick={() => onNavigate('My jobs')}>Review my jobs →</button></div><span className="cc-worker-hero-mark">✳</span></section><div className="cc-stat-grid"><Stat label="EARNINGS RECORDED" value={money(earnings)} note="75% worker share on completed jobs" icon="↗"/><Stat label="COMPLETED JOBS" value={String(payments.length)} note="From payment allocation records" icon="✓"/><Stat label="WELFARE CONTRIBUTIONS" value={money(saved)} note="10% of completed job values" icon="♡"/><Stat label="ACTIVE ASSIGNMENTS" value={String(open.length)} note="Assigned to your account" icon="▣"/></div><section className="cc-panel"><div className="cc-panel-head"><div><h2>Your active assignments</h2><p>Accept a job, start work and mark it complete.</p></div><button className="cc-link" onClick={() => onNavigate('My jobs')}>All jobs →</button></div>{open.slice(0,4).map((booking) => <JobRow key={booking.id} booking={booking} onUpdate={onUpdate} busy={busy}/>)}{open.length === 0 && <Empty title="No active assignments" text="New jobs appear here when the cooperative admin assigns a booking to your account."/>}</section></div>
 }
 
-function BookingRow({ booking }: { booking: Booking }) {
-  return <div className="booking-row"><div className={`booking-symbol ${booking.priority ? 'urgent-symbol' : ''}`}>{booking.priority ? '!' : booking.service.toLowerCase().includes('electric') ? 'ϟ' : '⌘'}</div><div className="booking-main"><strong>{booking.service}</strong><span>{booking.worker} · {booking.id}</span><small>⌖ {booking.address}</small></div><div className="booking-datetime"><strong>{booking.date}</strong><span>{booking.time}</span></div><div className="booking-row-end"><span className={`status-chip ${booking.priority ? 'priority-status' : ''}`}>{booking.status}</span><strong>{money(booking.amount)}</strong></div></div>
+function WorkerJobs({ bookings, onUpdate, busy }: { bookings: Booking[]; onUpdate: (booking: Booking, status: 'accepted' | 'in_progress' | 'completed') => void; busy: boolean }) {
+  return <div className="cc-stack"><section className="cc-panel"><div className="cc-panel-head"><div><h2>My assigned jobs</h2><p>Updates are saved to Supabase and shared with the customer.</p></div><span className="cc-badge">{bookings.length} record(s)</span></div>{bookings.map((booking) => <JobRow key={booking.id} booking={booking} onUpdate={onUpdate} busy={busy}/>)}{bookings.length === 0 && <Empty title="No jobs assigned yet" text="Ask your cooperative admin to allocate a customer request to your worker profile."/>}</section></div>
 }
 
-function WorkerOverview({ bookings, onUpdate, onNavigate }: { bookings: Booking[]; onUpdate: (id: string, status: Booking['status']) => void; onNavigate: (page: Page) => void }) {
-  const ownBookings = bookings.filter((booking) => booking.worker === 'Ravi Kumar' || booking.status === 'Awaiting assignment' || booking.priority)
-  return <div className="dashboard-stack"><div className="worker-welcome-card"><div><div className="hero-kicker">TUESDAY · 9 DECEMBER 2026</div><h2>Your skills make a<br /><em>real difference.</em></h2><p>You’re part of a stronger, fairer way to work. Here’s your day at a glance.</p><button className="button button-light" onClick={() => onNavigate('My jobs')}>View my jobs ↗</button></div><div className="worker-welcome-art"><div className="worker-halo"/><div className="worker-person"><i/><b/><span/></div><div className="worker-welcome-note"><strong>8.5 / 10</strong><small>Member trust score</small></div></div></div><div className="worker-metric-grid"><MetricCard label="EARNINGS THIS MONTH" value="₹12,500" change="↑ 12% from last month" icon="↗" tone="mint" /><MetricCard label="JOBS COMPLETED" value="18" change="4 jobs this week" icon="✓" tone="blue" /><MetricCard label="WELFARE SAVINGS" value="₹1,250" change="Insurance contribution active" icon="♡" tone="peach" /></div><div className="two-column-layout"><div className="list-panel"><div className="panel-heading"><div><h2>Today's job requests</h2><p>New work routed through your cooperative</p></div><button className="text-link" onClick={() => onNavigate('My jobs')}>All jobs →</button></div>{ownBookings.slice(0, 3).map((booking) => <div className="job-row" key={booking.id}><div className="job-bullet">{booking.priority ? '!' : 'ϟ'}</div><div className="job-row-main"><strong>{booking.service}</strong><span>{booking.date} · {booking.time}</span><small>{booking.address}</small></div><div className="job-row-action"><strong>{money(split(booking.amount).worker)}</strong>{booking.status === 'Completed' ? <span className="completed-label">✓ Completed</span> : <button className="mini-button" onClick={() => onUpdate(booking.id, booking.status === 'In progress' ? 'Completed' : 'In progress')}>{booking.status === 'In progress' ? 'Complete job' : 'Accept job'}</button>}</div></div>)}</div><WelfareMini onClick={() => onNavigate('Earnings & welfare')} /></div></div>
+function JobRow({ booking, onUpdate, busy }: { booking: Booking; onUpdate: (booking: Booking, status: 'accepted' | 'in_progress' | 'completed') => void; busy: boolean }) {
+  const next = booking.status === 'assigned' ? 'accepted' : booking.status === 'accepted' ? 'in_progress' : booking.status === 'in_progress' ? 'completed' : null
+  const label = next === 'accepted' ? 'Accept job' : next === 'in_progress' ? 'Start work' : next === 'completed' ? 'Mark complete' : 'Job completed'
+  return <div className="cc-job-line"><span className="cc-booking-symbol">{booking.priority ? '!' : '✳'}</span><div className="cc-booking-main"><strong>{booking.service_title}</strong><small>{dateLabel(booking.scheduled_date)} · {booking.scheduled_time} · {booking.id.slice(0,8)}</small><small>⌖ {booking.address}</small><p>{booking.description || 'Customer service request'}</p></div><div className="cc-job-right"><span className={'cc-status ' + statusClass(booking.status)}>{statusLabel(booking.status)}</span><strong>{money(Number(booking.amount)*0.75)}</strong><small>Your 75% share</small>{next ? <button className="cc-button cc-primary" disabled={busy} onClick={() => onUpdate(booking,next)}>{label} →</button> : <span className="cc-complete-mark">✓ Completed</span>}</div></div>
 }
 
-function MetricCard({ label, value, change, icon, tone }: { label: string; value: string; change: string; icon: string; tone: string }) { return <div className="metric-card"><div className={`metric-icon ${tone}`}>{icon}</div><span>{label}</span><strong>{value}</strong><small>{change}</small></div> }
-
-function WelfareMini({ onClick }: { onClick: () => void }) { return <div className="welfare-mini"><div className="welfare-mini-top"><span className="welfare-shield">♡</span><span className="active-pill">ACTIVE</span></div><div className="card-overline">MEMBER PROTECTION</div><h3>Your wellbeing<br />is part of the work.</h3><p>Health cover and member savings are tracked transparently with every completed job.</p><div className="welfare-checks"><span>✓ Health insurance</span><span>✓ Pension contribution</span><span>✓ Savings tracker</span></div><button className="text-link" onClick={onClick}>View welfare details →</button></div> }
-
-function WorkerJobs({ bookings, onUpdate }: { bookings: Booking[]; onUpdate: (id: string, status: Booking['status']) => void }) {
-  const jobs = bookings.filter((booking) => booking.status !== 'Completed')
-  return <div className="dashboard-stack"><div className="info-banner"><span>✦</span><div><strong>Fair work, fairly distributed.</strong><p>New requests are assigned by skill, availability and proximity. No bidding or undercutting.</p></div></div><div className="list-panel"><div className="panel-heading"><div><h2>Incoming & active jobs</h2><p>{jobs.length} open request(s) in this demo workspace</p></div><span className="live-pill"><span className="online-dot" /> Updating in demo</span></div>{jobs.map((booking) => <div className="job-row roomy-job" key={booking.id}><div className={`job-bullet ${booking.priority ? 'urgent-symbol' : ''}`}>{booking.priority ? '!' : 'ϟ'}</div><div className="job-row-main"><strong>{booking.service} {booking.priority && <span className="urgent-tag">URGENT</span>}</strong><span>{booking.date} · {booking.time} · {booking.id}</span><small>{booking.address} · Customer request</small></div><div className="job-row-action"><strong>{money(split(booking.amount).worker)} <small>your share</small></strong>{booking.status === 'In progress' ? <button className="mini-button" onClick={() => onUpdate(booking.id, 'Completed')}>Mark complete</button> : <button className="mini-button" onClick={() => onUpdate(booking.id, 'In progress')}>Accept job</button>}</div></div>)}{jobs.length === 0 && <div className="empty-state">You’re all caught up. New cooperative assignments will appear here.</div>}</div></div>
+function WorkerWelfare({ payments, welfare }: { payments: Payment[]; welfare: Welfare[] }) {
+  const earnings = payments.reduce((sum,row) => sum + Number(row.worker_share),0)
+  const saved = welfare.reduce((sum,row) => sum + Number(row.contribution_amount),0)
+  return <div className="cc-stack"><div className="cc-stat-grid cc-three"><Stat label="YOUR EARNINGS" value={money(earnings)} note="75% worker allocation" icon="↗"/><Stat label="WELFARE FUND" value={money(saved)} note="10% cooperative allocation" icon="♡"/><Stat label="COMPLETED JOBS" value={String(payments.length)} note="Recorded completions" icon="✓"/></div><div className="cc-two-col"><section className="cc-panel"><div className="cc-panel-head"><div><h2>Member contributions</h2><p>Welfare rows created for completed work.</p></div></div>{welfare.map((row) => <div className="cc-payment-row" key={row.id}><div><strong>Booking {row.booking_id.slice(0,8)}</strong><small>{dateLabel(row.created_at.slice(0,10))}</small></div><strong>{money(Number(row.contribution_amount))}</strong></div>)}{welfare.length === 0 && <Empty title="No welfare contributions yet" text="When you complete a job, the 10% contribution is recorded automatically."/>}</section><section className="cc-panel cc-tint-panel"><span className="cc-service-icon peach">♡</span><h2>How the job value is shared</h2><SplitBar/><p className="cc-muted">Accounting allocation only. Insurance coverage and bank transfers are not activated by this app.</p></section></div></div>
 }
 
-function WorkerWelfare({ bookings }: { bookings: Booking[] }) {
-  const total = bookings.reduce((sum, booking) => sum + (booking.status === 'Completed' ? split(booking.amount).welfare : 0), 0) + 1250
-  return <div className="dashboard-stack"><div className="welfare-hero"><div><div className="hero-kicker">MEMBER BENEFITS & SAVINGS</div><h2>Your work supports<br /><em>your future.</em></h2><p>Each completed cooperative job contributes towards shared welfare and your long-term financial security.</p></div><div className="welfare-big-icon">♡</div></div><div className="worker-metric-grid"><MetricCard label="WELFARE CONTRIBUTIONS" value={money(total)} change="Tracked across completed work" icon="♡" tone="mint" /><MetricCard label="HEALTH COVER" value="Active" change="Member protection enabled" icon="＋" tone="blue" /><MetricCard label="PENSION / SAVINGS" value="₹1,250" change="Current tracked balance" icon="⌂" tone="peach" /></div><div className="two-column-layout"><div className="list-panel"><div className="panel-heading"><div><h2>Member protection</h2><p>Benefits linked to your cooperative membership</p></div><span className="active-pill">ALL ACTIVE</span></div><div className="benefit-row"><span className="benefit-icon mint">＋</span><div><strong>Health insurance</strong><small>Member cover status · policy details to be configured</small></div><span className="active-pill">Active</span></div><div className="benefit-row"><span className="benefit-icon blue">⌂</span><div><strong>Pension contribution</strong><small>Cooperative-managed contribution record</small></div><span className="active-pill">Active</span></div><div className="benefit-row"><span className="benefit-icon peach">♧</span><div><strong>Emergency support fund</strong><small>Shared member safety net</small></div><span className="active-pill">Active</span></div></div><div className="fair-split-card"><div className="card-overline">HOW A ₹1,000 JOB IS SHARED</div><h3>Fairness, built into every booking.</h3><SplitBar amount={1000} /><p className="muted-note">Illustrative distribution based on the P73 concept sheet.</p></div></div></div>
+function AdminOverview({ bookings, workers, onNavigate, sosActive, sosText, onSos }: { bookings: Booking[]; workers: Worker[]; onNavigate: (page: Page) => void; sosActive: boolean; sosText: string; onSos: () => void }) {
+  const waiting = bookings.filter((booking) => ['requested','emergency'].includes(booking.status))
+  const value = bookings.filter((booking) => booking.status === 'completed').reduce((sum,booking) => sum + Number(booking.amount),0)
+  return <div className="cc-stack"><section className="cc-hero cc-admin-hero"><div><span className="cc-hero-kicker">COOPERATIVE OPERATIONS</span><h2>Fair work grows<br/>when we <em>grow together.</em></h2><p>Manage real booking records, worker verification and cooperative job allocation.</p><button className="cc-button cc-light" onClick={() => onNavigate('Allocation desk')}>Open allocation desk →</button></div><div className="cc-admin-count"><strong>{waiting.length}</strong><small>Requests waiting for assignment</small></div></section><div className="cc-stat-grid"><Stat label="OPEN REQUESTS" value={String(waiting.length)} note="Awaiting assignment" icon="▣"/><Stat label="WORKER PROFILES" value={String(workers.length)} note="Cooperative directory" icon="♙"/><Stat label="VERIFIED WORKERS" value={String(workers.filter((row) => row.verified).length)} note="Visible to customers" icon="✓"/><Stat label="COMPLETED JOB VALUE" value={money(value)} note="Recorded booking value" icon="₹"/></div><div className="cc-two-col"><section className="cc-panel"><div className="cc-panel-head"><div><h2>Incoming requests</h2><p>Customer bookings waiting for allocation.</p></div><button className="cc-link" onClick={() => onNavigate('Allocation desk')}>Assign →</button></div>{waiting.slice(0,5).map((booking) => <BookingLine key={booking.id} booking={booking}/>)}{waiting.length === 0 && <Empty title="No requests waiting" text="New customer bookings will appear here."/>}</section><section className="cc-panel cc-sos-panel"><div className="cc-panel-head"><div><span className="cc-eyebrow">EMBEDDED MODALITY DEMO</span><h2>Co-op safety node</h2></div><span className="cc-badge">ESP32 concept</span></div><button className={'cc-sos-device ' + (sosActive ? 'active' : '')} onClick={onSos}><i/><strong>SOS</strong><small>CLICK TO TEST</small></button><p>{sosText}. Local UI simulation only; no ESP32 is connected.</p></section></div><section className="cc-panel"><div className="cc-panel-head"><div><h2>Cooperative tools</h2><p>Each shortcut opens a data view.</p></div></div><div className="cc-tool-grid"><button onClick={() => onNavigate('Workforce')}>♙<strong>Workforce</strong><small>Profiles and verification</small></button><button onClick={() => onNavigate('Demand insights')}>⌁<strong>Demand insights</strong><small>Actual booking counts</small></button><button onClick={() => onNavigate('Payments')}>₹<strong>Payment records</strong><small>75 / 10 / 15 allocation</small></button></div></section></div>
 }
 
-function AdminOverview({ bookings, onNavigate, sosActive, onHardware, hardwareLog }: { bookings: Booking[]; onNavigate: (page: Page) => void; sosActive: boolean; onHardware: () => void; hardwareLog: string }) {
-  const openCount = bookings.filter((booking) => booking.status !== 'Completed').length
-  return <div className="dashboard-stack"><div className="admin-hero"><div><div className="hero-kicker">COOPERATIVE OPERATIONS · INDIRANAGAR</div><h2>Good work grows<br />when we <em>grow together.</em></h2><p>One shared view of local jobs, worker livelihoods and community service demand.</p><button className="button button-light" onClick={() => onNavigate('Allocation desk')}>Open allocation desk ↗</button></div><div className="admin-hero-stats"><div><strong>240</strong><span>Verified members</span></div><div><strong>{bookings.length + 2}</strong><span>Bookings this demo</span></div><div><strong>₹1.2L</strong><span>Worker earnings · month</span></div></div></div><div className="admin-kpis"><MetricCard label="OPEN REQUESTS" value={String(openCount).padStart(2, '0')} change="Needs assignment or completion" icon="▣" tone="mint" /><MetricCard label="AVAILABLE WORKERS" value="38" change="Across 6 service categories" icon="♙" tone="blue" /><MetricCard label="AVERAGE JOB VALUE" value="₹780" change="Illustrative cooperative data" icon="₹" tone="peach" /><MetricCard label="MEMBER TRUST" value="4.8 / 5" change="Based on community reviews" icon="✦" tone="lilac" /></div><div className="admin-middle-grid"><div className="list-panel"><div className="panel-heading"><div><h2>Latest service requests</h2><p>Monitor work as it moves through the cooperative</p></div><button className="text-link" onClick={() => onNavigate('Allocation desk')}>Manage requests →</button></div>{bookings.slice(0, 4).map((booking) => <BookingRow key={booking.id} booking={booking} />)}</div><div className="insight-card"><div className="insight-card-head"><div className="card-overline">LOCAL DEMAND PULSE</div><span className="demo-tag">DEMO DATA</span></div><h3>Electrical services</h3><div className="demand-number">+24% <span>forecast demand</span></div><MiniChart /><div className="insight-foot"><span>Next 7 days · simulated trend</span><button className="text-link" onClick={() => onNavigate('Demand insights')}>View insights →</button></div></div></div><div className="admin-bottom-grid"><div className="hardware-card"><div className="hardware-head"><div><div className="card-overline">EMBEDDED SYSTEM DEMO</div><h3>Co-op safety & dispatch node</h3></div><span className="hardware-chip">ESP32 CONCEPT</span></div><div className="hardware-content"><div className={`hardware-device ${sosActive ? 'device-active' : ''}`}><div className="device-light"/><div className="device-button">SOS</div><div className="device-label">CO-OP HUB</div></div><div className="hardware-info"><p>A physical ESP32 button can be wired to send an SOS or worker check-in event to this cooperative interface.</p><div className="hardware-log"><span className={sosActive ? 'red-dot' : 'green-dot'} />{hardwareLog}</div><button className={`button ${sosActive ? 'button-danger' : 'button-outline'}`} onClick={onHardware}>{sosActive ? 'Reset demo signal' : 'Simulate SOS button'}</button></div></div><div className="notice-bar compact-notice">Prototype simulation only · No ESP32 is connected.</div></div><div className="values-card"><div className="values-icon">♡</div><div className="card-overline">OUR COOPERATIVE PROMISE</div><h3>Fair work should<br />feel fair at every step.</h3><p>Transparent pay, worker protections and community-led decisions are part of the service—not add-ons.</p><button className="text-link" onClick={() => onNavigate('Payments')}>Explore fair payments →</button></div></div></div>
+function Workforce({ workers, search, setSearch, onVerify, busy }: { workers: Worker[]; search: string; setSearch: (v: string) => void; onVerify: (worker: Worker) => void; busy: boolean }) {
+  return <div className="cc-stack"><div className="cc-search-panel"><label className="cc-search"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search worker, service or skill…"/></label><span className="cc-badge">{workers.length} profile(s)</span></div><div className="cc-worker-grid cc-large-grid">{workers.map((worker) => <article className="cc-worker-card" key={worker.profile_id}><div className="cc-worker-top"><span className="cc-worker-avatar">{initials(worker.display_name)}</span><div><strong>{worker.display_name}</strong><small>{worker.service_categories.join(' · ')}</small><span className={worker.verified ? 'cc-verified' : 'cc-unverified'}>{worker.verified ? '✓ Verified' : '○ Pending verification'}</span></div><b>★ {Number(worker.rating || 0).toFixed(1)}</b></div><p>{worker.bio || worker.skills.join(' · ') || 'No summary provided.'}</p><div className="cc-worker-meta"><span>{worker.experience_years} years</span><span>{money(Number(worker.hourly_rate))}</span><span>{worker.jobs_completed} jobs</span></div><div className="cc-worker-skills">{worker.skills.map((skill) => <i key={skill}>{skill}</i>)}</div><button className={'cc-button ' + (worker.verified ? 'cc-secondary' : 'cc-primary')} disabled={busy} onClick={() => onVerify(worker)}>{worker.verified ? 'Remove verification' : 'Verify worker'}</button></article>)}</div>{workers.length === 0 && <Empty title="No worker profiles yet" text="A worker must sign in once; an admin must activate the worker role and create the worker profile using the onboarding SQL in the repository."/>}</div>
 }
 
-function Workforce() {
-  return <div className="dashboard-stack"><div className="workforce-top"><div className="search-box"><span>⌕</span><input placeholder="Search member name or skill..." /></div><span className="active-pill">240 VERIFIED MEMBERS</span></div><div className="worker-grid large-workers">{workers.map((worker) => <article className="worker-card workforce-card" key={worker.id}><div className="worker-card-top"><div className={`worker-avatar ${worker.tint}`}>{worker.initials}</div><div className="worker-identity"><strong>{worker.name}</strong><span>{worker.service}</span><small className="verified-line"><span>✓</span> ID & skills verified</small></div><span className="rating">★ {worker.rating}</span></div><div className="worker-card-details"><span>{worker.experience}</span><span>{worker.jobs} jobs</span></div><div className="skill-tags">{worker.skills.map((skill) => <span key={skill}>{skill}</span>)}</div><div className="worker-card-footer"><div><strong>{worker.availability}</strong><small>{worker.distance} from service centre</small></div><span className="active-pill">Verified</span></div></article>)}</div><div className="notice-bar"><span>ⓘ</span> Sample worker profiles for the prototype. Identity and certificates are represented as verified demo records.</div></div>
+function AllocationDesk({ bookings, workers, choices, setChoice, onAssign, busy }: { bookings: Booking[]; workers: Worker[]; choices: Record<string,string>; setChoice: (id: string,v: string) => void; onAssign: (id: string,workerId: string) => void; busy: boolean }) {
+  return <div className="cc-stack"><div className="cc-note">Assignments are saved in Supabase. Only verified worker profiles can be assigned; workers see jobs in their own workspace.</div><section className="cc-panel"><div className="cc-panel-head"><div><h2>Requests waiting for action</h2><p>{bookings.length} request(s) in the allocation queue.</p></div><span className="cc-badge">{workers.length} verified worker(s)</span></div>{bookings.map((booking) => <div className="cc-allocation-row" key={booking.id}><div><strong>{booking.service_title}{booking.priority ? ' · URGENT' : ''}</strong><small>{booking.id.slice(0,8)} · {dateLabel(booking.scheduled_date)} · {booking.scheduled_time}</small><small>{booking.address}</small><strong>{money(Number(booking.amount))}</strong></div><div className="cc-allocation-controls"><label>Assign worker<select value={choices[booking.id] || booking.preferred_worker_id || ''} onChange={(e) => setChoice(booking.id,e.target.value)}><option value="">Choose verified worker…</option>{workers.map((worker) => <option key={worker.profile_id} value={worker.profile_id}>{worker.display_name} — {worker.service_categories.join(', ')}</option>)}</select></label><button className="cc-button cc-primary" disabled={busy || !workers.length} onClick={() => onAssign(booking.id,choices[booking.id] || booking.preferred_worker_id || '')}>Assign job →</button></div></div>)}{bookings.length === 0 && <Empty title="Allocation queue is clear" text="New customer requests appear here."/>}{workers.length === 0 && <div className="cc-alert cc-alert-warn">Add and verify worker profiles before assigning requests.</div>}</section></div>
 }
 
-function AllocationDesk({ bookings, onUpdate }: { bookings: Booking[]; onUpdate: (id: string, status: Booking['status']) => void }) {
-  const requests = bookings.filter((booking) => booking.status !== 'Completed')
-  return <div className="dashboard-stack"><div className="allocation-banner"><div className="allocation-symbol">⇄</div><div><strong>Cooperative-first matching</strong><p>Prioritise relevant skill, worker availability and distance—without price bidding.</p></div><span className="demo-tag">MATCHING RULES · SIMULATED</span></div><div className="list-panel"><div className="panel-heading"><div><h2>Requests waiting for action</h2><p>{requests.length} open request(s) · Suggested match uses demo worker data</p></div><span className="live-pill"><span className="online-dot"/>Queue active</span></div>{requests.map((booking, index) => { const worker = workers[index % workers.length]; return <div className="allocation-row" key={booking.id}><div className="allocation-request"><div className="booking-symbol">{booking.priority ? '!' : 'ϟ'}</div><div><strong>{booking.service}</strong><span>{booking.id} · {booking.date}, {booking.time}</span><small>{booking.address}</small></div></div><div className="allocation-match"><span className="eyebrow">SUGGESTED MATCH</span><strong>{worker.name}</strong><small>{worker.service} · {worker.distance} · {worker.availability}</small><span className="match-score">◎ Skill & availability match</span></div><div className="allocation-action"><span className={`status-chip ${booking.priority ? 'priority-status' : ''}`}>{booking.status}</span><button className="mini-button" onClick={() => onUpdate(booking.id, 'In progress')}>Assign & accept</button></div></div>})}{requests.length === 0 && <div className="empty-state">All requests have been handled.</div>}</div><div className="notice-bar"><span>ⓘ</span> The suggested worker list is rule-based sample data. No live GPS or AI matching is active.</div></div>
+function DemandInsights({ bookings, period, setPeriod }: { bookings: Booking[]; period: 'week' | 'month'; setPeriod: (v: 'week' | 'month') => void }) {
+  const days = period === 'week' ? 7 : 30
+  const recent = bookings.filter((booking) => (Date.now() - new Date(booking.created_at).getTime()) / 86400000 <= days)
+  const counts = services.map((service) => ({name:service.name,count:recent.filter((booking) => booking.service_category === service.name).length})).sort((a,b) => b.count-a.count)
+  const max = Math.max(1,...counts.map((row) => row.count))
+  return <div className="cc-stack"><section className="cc-panel"><div className="cc-panel-head"><div><h2>Booking demand</h2><p>Calculated from saved bookings, not a trained AI model.</p></div><div className="cc-segmented"><button className={period === 'week' ? 'active' : ''} onClick={() => setPeriod('week')}>7 days</button><button className={period === 'month' ? 'active' : ''} onClick={() => setPeriod('month')}>30 days</button></div></div><div className="cc-stat-grid cc-three"><Stat label="TOTAL BOOKINGS" value={String(bookings.length)} note="Visible cooperative records" icon="▤"/><Stat label="RECENT REQUESTS" value={String(recent.length)} note="Selected period" icon="◷"/><Stat label="PRIORITY REQUESTS" value={String(bookings.filter((b) => b.priority).length)} note="Marked emergency" icon="!"/></div>{counts.map((row) => <div className="cc-demand-bar" key={row.name}><div><strong>{row.name}</strong><span>{row.count} booking(s)</span></div><i><b style={{width:(row.count/max*100)+'%'}}/></i></div>)}</section><div className="cc-note">This view reports actual booking counts. Predictive AI and live GPS workforce allocation are not implemented.</div></div>
 }
 
-function DemandInsights({ mode, setMode }: { mode: 'week' | 'month'; setMode: (v: 'week' | 'month') => void }) {
-  const bars = mode === 'week' ? [38, 52, 46, 70, 58, 82, 64] : [35, 44, 56, 50, 67, 73, 88, 77, 95, 83, 69, 91]
-  const labels = mode === 'week' ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'] : ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9', 'W10', 'W11', 'W12']
-  return <div className="dashboard-stack"><div className="notice-bar"><span>✦</span> Forecast preview is illustrative. It is not generated by a trained AI model or live booking history.</div><div className="insight-layout"><div className="list-panel forecast-panel"><div className="panel-heading"><div><h2>Service demand forecast</h2><p>Planning view for cooperative workforce allocation</p></div><div className="segmented-control"><button className={mode === 'week' ? 'selected' : ''} onClick={() => setMode('week')}>7 days</button><button className={mode === 'month' ? 'selected' : ''} onClick={() => setMode('month')}>12 weeks</button></div></div><div className="forecast-summary"><div><span>HIGHEST PROJECTED NEED</span><strong>Electrical</strong><small>+24% sample increase</small></div><div><span>WORKERS TO PLAN FOR</span><strong>8–10</strong><small>Illustrative staffing range</small></div><div><span>DEMAND SIGNAL</span><strong>Moderate ↑</strong><small>Trend-based demo scenario</small></div></div><div className="bar-chart"><div className="chart-gridlines"><i/><i/><i/><i/></div><div className="chart-bars">{bars.map((height, index) => <div className="bar-group" key={`${labels[index]}-${index}`}><div className="chart-bar" style={{ height: `${height}%` }} /><span>{labels[index]}</span></div>)}</div></div><div className="chart-legend"><span><i/> Estimated electrical service demand</span><span>Illustrative units</span></div></div><div className="demand-side"><div className="demand-side-card"><div className="card-overline">SERVICE MIX · SAMPLE</div><h3>What the community needs</h3>{[['Electrical', 82], ['Plumbing', 68], ['Cleaning', 55], ['Repairs', 44], ['Carpentry', 32]].map(([name, val]) => <div className="demand-progress" key={name as string}><div><span>{name}</span><strong>{val}%</strong></div><i><b style={{ width: `${val}%` }}/></i></div>)}</div><div className="demand-side-card peach-side"><div className="side-icon">✦</div><strong>Plan shifts around people.</strong><p>Use demand signals to reduce idle time and avoid overloading the same workers.</p></div></div></div></div>
+function Payments({ payments, showSplit, setShowSplit }: { payments: Payment[]; showSplit: boolean; setShowSplit: (v: boolean) => void }) {
+  const total = payments.reduce((sum,row) => sum + Number(row.gross_amount),0)
+  const worker = payments.reduce((sum,row) => sum + Number(row.worker_share),0)
+  const welfare = payments.reduce((sum,row) => sum + Number(row.welfare_share),0)
+  const ops = payments.reduce((sum,row) => sum + Number(row.operations_share),0)
+  return <div className="cc-stack"><section className="cc-hero cc-admin-hero cc-pay-hero"><div><span className="cc-hero-kicker">TRANSPARENT BY DESIGN</span><h2>Every rupee has<br/><em>a clear purpose.</em></h2><p>Completed jobs create auditable allocation records automatically.</p></div><div className="cc-admin-count"><strong>{money(total)}</strong><small>Completed job value</small></div></section><div className="cc-stat-grid"><Stat label="WORKER · 75%" value={money(worker)} note="Worker allocation" icon="♙"/><Stat label="WELFARE · 10%" value={money(welfare)} note="Cooperative welfare" icon="♡"/><Stat label="OPERATIONS · 15%" value={money(ops)} note="Cooperative operations" icon="↗"/><Stat label="COMPLETED RECORDS" value={String(payments.length)} note="Calculated allocations" icon="✓"/></div><section className="cc-panel"><div className="cc-panel-head"><div><h2>Transparent distribution</h2><p>Applied when a worker completes a job.</p></div><button className="cc-link" onClick={() => setShowSplit(!showSplit)}>{showSplit ? 'Hide split' : 'Show split'}</button></div>{showSplit && <SplitBar/>}{payments.map((payment) => <div className="cc-payment-row" key={payment.id}><div><strong>Booking {payment.booking_id.slice(0,8)}</strong><small>{dateLabel(payment.created_at.slice(0,10))} · {payment.payment_status}</small></div><div><small>Gross</small><strong>{money(Number(payment.gross_amount))}</strong></div><div><small>Worker / Welfare / Ops</small><strong>{money(Number(payment.worker_share))} / {money(Number(payment.welfare_share))} / {money(Number(payment.operations_share))}</strong></div></div>)}{payments.length === 0 && <Empty title="No payment allocations yet" text="When an assigned worker completes a job, the database records the accounting split. No bank transfer is initiated."/>}</section><div className="cc-note">These are accounting allocations only. A payment gateway and bank settlement are not connected.</div></div>
 }
 
-function Payments({ bookings, showFairSplit, setShowFairSplit }: { bookings: Booking[]; showFairSplit: boolean; setShowFairSplit: (v: boolean) => void }) {
-  const completed = bookings.filter((booking) => booking.status === 'Completed')
-  const total = completed.reduce((sum, booking) => sum + booking.amount, 0) || 1000
-  const distribution = split(total)
-  return <div className="dashboard-stack"><div className="payments-overview"><div><div className="hero-kicker">TRANSPARENT BY DESIGN</div><h2>Every rupee has<br /><em>a clear purpose.</em></h2><p>Workers know what they earn. Members know what supports the cooperative. No hidden deductions.</p></div><div className="payment-total"><span>COMPLETED JOB VALUE</span><strong>{money(total)}</strong><small>{completed.length || 'Sample'} completed job(s) in this view</small></div></div><div className="two-column-layout"><div className="list-panel"><div className="panel-heading"><div><h2>Illustrative job split</h2><p>Based on the ₹1,000 example in the P73 concept sheet</p></div><button className="text-link" onClick={() => setShowFairSplit(!showFairSplit)}>{showFairSplit ? 'Hide details' : 'Show details'}</button></div>{showFairSplit && <><SplitBar amount={1000} /><div className="split-breakdown"><div><i className="split-dot worker-dot"/><span>Worker receives</span><strong>₹750 · 75%</strong></div><div><i className="split-dot welfare-dot"/><span>Cooperative fund</span><strong>₹100 · 10%</strong></div><div><i className="split-dot platform-dot"/><span>Platform operations</span><strong>₹150 · 15%</strong></div></div></>}</div><div className="fair-split-card"><div className="fair-symbol">₹</div><div className="card-overline">NO HIDDEN DEDUCTIONS</div><h3>Transparent digital payments.</h3><p>Each completed job creates a clear invoice with worker share, welfare contribution and cooperative operations share.</p><div className="fair-points"><span>✓ Clear job-value breakdown</span><span>✓ Member-visible records</span><span>✓ Cooperative oversight</span></div></div></div><div className="list-panel"><div className="panel-heading"><div><h2>Recent job records</h2><p>Payment entries represented in this prototype</p></div><span className="demo-tag">DEMO RECORDS</span></div>{bookings.map((booking) => <div className="payment-row" key={booking.id}><div><strong>{booking.service}</strong><span>{booking.id} · {booking.worker}</span></div><span className={`status-chip ${booking.status === 'Completed' ? '' : 'pending-chip'}`}>{booking.status === 'Completed' ? 'Recorded' : 'Pending'}</span><strong>{money(booking.amount)}</strong></div>)}</div><div className="notice-bar"><span>ⓘ</span> Payment split is a prototype calculation, not a live payment gateway or bank transfer.</div></div>
+function BookingLine({ booking }: { booking: Booking }) {
+  return <div className="cc-booking-line"><span className={'cc-booking-symbol ' + (booking.priority ? 'urgent' : '')}>{booking.priority ? '!' : '⌂'}</span><div className="cc-booking-main"><strong>{booking.service_title}</strong><small>{dateLabel(booking.scheduled_date)} · {booking.scheduled_time}</small><small>{booking.address}</small></div><div className="cc-booking-end"><span className={'cc-status ' + statusClass(booking.status)}>{statusLabel(booking.status)}</span><strong>{money(Number(booking.amount))}</strong></div></div>
+}
+function Stat({ label,value,note,icon }: {label:string;value:string;note:string;icon:string}) { return <article className="cc-stat"><span>{icon}</span><small>{label}</small><strong>{value}</strong><em>{note}</em></article> }
+function SectionTitle({eyebrow,title,subtitle,action}:{eyebrow:string;title:string;subtitle:string;action?:ReactNode}) { return <div className="cc-section-title"><div><span className="cc-eyebrow">{eyebrow}</span><h2>{title}</h2><p>{subtitle}</p></div>{action}</div> }
+function Empty({title,text}:{title:string;text:string}) { return <div className="cc-empty"><span>✳</span><strong>{title}</strong><p>{text}</p></div> }
+function SplitBar() { return <div className="cc-split-visual"><div><span>Worker receives</span><strong>75%</strong><i><b style={{width:'75%'}}/></i></div><div><span>Welfare fund</span><strong>10%</strong><i><b style={{width:'10%'}}/></i></div><div><span>Operations</span><strong>15%</strong><i><b style={{width:'15%'}}/></i></div></div> }
+
+function ProfileDialog({profile,role,worker,onClose,onSaved}:{profile:UserProfile;role:AppRole;worker:Worker|null;onClose:()=>void;onSaved:()=>Promise<void>}) {
+  const [name,setName]=useState(profile.full_name || '')
+  const [phone,setPhone]=useState(profile.phone || '')
+  const [address,setAddress]=useState(profile.address || '')
+  const [categories,setCategories]=useState((worker?.service_categories || []).join(', '))
+  const [skills,setSkills]=useState((worker?.skills || []).join(', '))
+  const [experience,setExperience]=useState(String(worker?.experience_years || 0))
+  const [rate,setRate]=useState(String(worker?.hourly_rate || 0))
+  const [availability,setAvailability]=useState(worker?.availability || 'Available')
+  const [bio,setBio]=useState(worker?.bio || '')
+  const [saving,setSaving]=useState(false)
+  const [error,setError]=useState('')
+  const save=async(event:FormEvent)=>{
+    event.preventDefault();setSaving(true);setError('')
+    const {error:profileError}=await supabase.from('profiles').update({full_name:name.trim(),phone:phone.trim(),address:address.trim()}).eq('id',profile.id)
+    if(profileError){setError(profileError.message);setSaving(false);return}
+    if(role==='worker'){
+      const workerPayload={display_name:name.trim() || profile.email,service_categories:categories.split(',').map(v=>v.trim()).filter(Boolean),skills:skills.split(',').map(v=>v.trim()).filter(Boolean),experience_years:Math.max(0,Number(experience)||0),hourly_rate:Math.max(0,Number(rate)||0),availability,service_area:address.trim(),bio}
+      const result=worker
+        ? await supabase.from('worker_profiles').update(workerPayload).eq('profile_id',profile.id)
+        : await supabase.from('worker_profiles').insert({profile_id:profile.id,...workerPayload,verified:false})
+      if(result.error){setError(result.error.message);setSaving(false);return}
+    }
+    setSaving(false);await onSaved()
+  }
+  return <div className="cc-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose()}}><section className="cc-modal"><div className="cc-modal-head"><div><span className="cc-eyebrow">ACCOUNT SETTINGS</span><h2>Your profile</h2><p>Your Google identity and saved details appear throughout your workspace.</p></div><button className="cc-modal-close" onClick={onClose}>×</button></div><form onSubmit={save}><div className="cc-profile-summary"><span className="cc-avatar">{initials(name || profile.email)}</span><div><strong>{profile.email}</strong><small>{roleName(role)} · Role managed by the cooperative</small></div></div><label>Display name<input value={name} onChange={(e)=>setName(e.target.value)} required/></label><label>Phone number<input value={phone} onChange={(e)=>setPhone(e.target.value)} placeholder="+91…"/></label><label>Service area / address<textarea value={address} onChange={(e)=>setAddress(e.target.value)} rows={2} placeholder="Locality or service address"/></label>{role==='worker'&&<div className="cc-worker-settings"><span className="cc-eyebrow">WORKER PROFILE</span><label>Service categories<input value={categories} onChange={(e)=>setCategories(e.target.value)} placeholder="Electrical, Plumbing"/></label><label>Skills<input value={skills} onChange={(e)=>setSkills(e.target.value)} placeholder="Wiring, Fan repair"/></label><div className="cc-form-grid"><label>Experience (years)<input type="number" min="0" value={experience} onChange={(e)=>setExperience(e.target.value)}/></label><label>Indicative rate (₹)<input type="number" min="0" value={rate} onChange={(e)=>setRate(e.target.value)}/></label></div><label>Availability<select value={availability} onChange={(e)=>setAvailability(e.target.value)}><option>Available</option><option>Available today</option><option>Available in 30 min</option><option>Unavailable</option></select></label><label>About you<textarea rows={3} value={bio} onChange={(e)=>setBio(e.target.value)}/></label><p className="cc-muted">Editing your profile does not grant verification. A cooperative administrator must verify the worker record.</p></div>}{error&&<div className="cc-alert cc-alert-error">{error}</div>}<div className="cc-modal-actions"><button type="button" className="cc-button cc-secondary" onClick={onClose}>Close</button><button className="cc-button cc-primary" disabled={saving}>{saving?'Saving…':'Save profile'}</button></div></form></section></div>
 }
 
-function SplitBar({ amount }: { amount: number }) {
-  const parts = split(amount)
-  return <div className="split-visual"><div className="split-total"><span>JOB VALUE</span><strong>{money(amount)}</strong></div><div className="split-track"><i className="worker-part"/><i className="welfare-part"/><i className="platform-part"/></div><div className="split-labels"><div><i className="split-dot worker-dot"/><span>Worker</span><strong>{money(parts.worker)}</strong></div><div><i className="split-dot welfare-dot"/><span>Cooperative</span><strong>{money(parts.welfare)}</strong></div><div><i className="split-dot platform-dot"/><span>Operations</span><strong>{money(parts.cooperative)}</strong></div></div></div>
+function BookingDialog({worker,category,priority,busy,setPriority,onClose,onSubmit}:{worker:Worker|null;category:string;priority:boolean;busy:boolean;setPriority:(v:boolean)=>void;onClose:()=>void;onSubmit:(draft:{category:string;title:string;description:string;date:string;time:string;address:string;amount:number;priority:boolean})=>void}) {
+  const [service,setService]=useState(category)
+  const [description,setDescription]=useState('')
+  const [date,setDate]=useState(today())
+  const [time,setTime]=useState('10:30')
+  const [address,setAddress]=useState('')
+  const [amount,setAmount]=useState(String(worker?.hourly_rate || 700))
+  const submit=(event:FormEvent)=>{event.preventDefault();onSubmit({category:service,title:(worker?.service_categories[0]||service)+' service',description,date,time,address,amount:Number(amount)||0,priority})}
+  return <div className="cc-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose()}}><section className="cc-modal"><div className="cc-modal-head"><div><span className="cc-eyebrow">{priority?'PRIORITY REQUEST':'NEW SERVICE REQUEST'}</span><h2>{priority?'Request urgent help':'Book a cooperative service'}</h2><p>{worker?'Preferred worker: '+worker.display_name:'The cooperative will allocate a verified worker.'}</p></div><button className="cc-modal-close" onClick={onClose}>×</button></div><form onSubmit={submit}><label>Service category<select value={service} onChange={(e)=>setService(e.target.value)}>{services.map((row)=><option key={row.name}>{row.name}</option>)}</select></label><div className="cc-form-grid"><label>Preferred date<input type="date" min={today()} value={date} onChange={(e)=>setDate(e.target.value)} required/></label><label>Time slot<input type="time" value={time} onChange={(e)=>setTime(e.target.value)} required/></label></div><label>Service address<input value={address} onChange={(e)=>setAddress(e.target.value)} placeholder="House number, street, locality" required/></label><label>Describe the work<textarea value={description} onChange={(e)=>setDescription(e.target.value)} rows={3} placeholder="Tell the cooperative what needs attention…"/></label><label>Estimated service amount (₹)<input type="number" min="0" value={amount} onChange={(e)=>setAmount(e.target.value)} required/></label><label className="cc-check-row"><input type="checkbox" checked={priority} onChange={(e)=>setPriority(e.target.checked)}/> Mark as emergency / priority request</label><div className="cc-modal-actions"><button type="button" className="cc-button cc-secondary" onClick={onClose}>Cancel</button><button className="cc-button cc-primary" disabled={busy}>{busy?'Saving booking…':priority?'Send priority request':'Confirm booking'}</button></div><p className="cc-muted">Booking is saved to Supabase. No payment is collected at booking time.</p></form></section></div>
 }
 
-function MiniChart() { return <div className="mini-chart"><svg viewBox="0 0 300 90" role="img" aria-label="Illustrative upward demand trend"><path d="M3 77 C34 65 40 58 65 62 S103 50 123 54 S157 31 181 41 S223 13 246 25 S277 9 297 5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/><path d="M3 77 C34 65 40 58 65 62 S103 50 123 54 S157 31 181 41 S223 13 246 25 S277 9 297 5 L297 90 L3 90Z" fill="currentColor" opacity=".08"/><circle cx="246" cy="25" r="4" fill="currentColor"/></svg><div><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></div></div> }
-
-function BookingModal({ worker, emergency, date, setDate, time, setTime, address, setAddress, issue, setIssue, onClose, onConfirm }: { worker: Worker; emergency: boolean; date: string; setDate: (v: string) => void; time: string; setTime: (v: string) => void; address: string; setAddress: (v: string) => void; issue: string; setIssue: (v: string) => void; onClose: () => void; onConfirm: () => void }) {
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="booking-modal" role="dialog" aria-modal="true" aria-labelledby="booking-title"><div className="modal-heading"><div><div className="eyebrow">{emergency ? 'PRIORITY REQUEST' : 'NEW SERVICE BOOKING'}</div><h2 id="booking-title">{emergency ? 'Request urgent help' : 'Book your service'}</h2><p>{emergency ? 'We’ll alert the cooperative allocation desk.' : 'A cooperative coordinator will confirm the appointment.'}</p></div><button className="modal-close" onClick={onClose} aria-label="Close booking">×</button></div><div className="modal-worker"><div className={`worker-avatar ${worker.tint}`}>{worker.initials}</div><div><strong>{worker.name}</strong><span>{worker.service} · Verified cooperative worker</span></div><div className="modal-price">{money(worker.price)}<small>estimated rate</small></div></div><div className="form-grid"><label>Preferred date<select value={date} onChange={(event) => setDate(event.target.value)}><option>Today, 9 Dec</option><option>10 Dec, Thu</option><option>11 Dec, Fri</option><option>12 Dec, Sat</option></select></label><label>Time slot<select value={time} onChange={(event) => setTime(event.target.value)}><option>10:30 AM</option><option>12:00 PM</option><option>2:00 PM</option><option>4:30 PM</option><option>6:00 PM</option></select></label></div><label className="full-label">Service address<input value={address} onChange={(event) => setAddress(event.target.value)} /></label><label className="full-label">What do you need help with?<textarea value={issue} onChange={(event) => setIssue(event.target.value)} placeholder="Describe the issue briefly..." rows={3}/></label><div className="booking-total"><span>Estimated service amount</span><strong>{money(worker.price)}</strong></div><div className="modal-footer"><span>✓ No bidding · Fair cooperative rate</span><button className={`button ${emergency ? 'button-danger' : 'button-primary'}`} onClick={onConfirm}>{emergency ? 'Send priority request' : 'Confirm booking'} <span>→</span></button></div><p className="modal-disclaimer">Prototype booking only. No real worker notification or payment is sent.</p></section></div>
+function exportPayments(rows:Payment[]) {
+  const data=[['Booking ID','Gross amount','Worker share','Welfare share','Operations share','Status','Created'],...rows.map((row)=>[row.booking_id,row.gross_amount,row.worker_share,row.welfare_share,row.operations_share,row.payment_status,row.created_at])]
+  const csv=data.map((line)=>line.map((cell)=>'"'+String(cell).replace(/"/g,'""')+'"').join(',')).join('\n')
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'})
+  const url=URL.createObjectURL(blob)
+  const link=document.createElement('a');link.href=url;link.download='coopconnect-payment-records.csv';link.click();URL.revokeObjectURL(url)
 }
-
-export default App
