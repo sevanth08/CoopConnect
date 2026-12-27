@@ -118,3 +118,28 @@ input::placeholder,textarea::placeholder{color:#8F9A7D}
 .cc-danger{background:#8C4B40;color:#FFF0E8}
 .cc-verified,.cc-unverified{color:var(--cc-antique-bright)}
 .cc-worker-top b{color:var(--cc-antique-bright)}
+
+
+/* Final contrast pass for all active CoopConnect screens */
+.google-g{background:#1C271E;color:#B2BF80;border:1px solid #46533D}
+.cc-layout :is(h1,h2,h3,h4,h5,strong,b){color:#E7E9D5}
+.cc-layout :is(p,small,label){color:#B0B99B}
+.cc-layout .cc-nav-item.active,.cc-layout .cc-nav-item.active strong{color:#1C271E}
+.cc-layout .cc-primary,.cc-layout .cc-primary strong{color:#1C271E}
+.cc-layout .cc-link,.cc-layout .cc-page-heading h1 span,.cc-layout .cc-complete-mark,
+.cc-layout .cc-verified,.cc-layout .cc-unverified,.cc-layout .cc-split-visual strong,
+.cc-layout .cc-payment-row strong,.cc-layout .cc-allocation-row>div:first-child strong,
+.cc-layout .cc-demand-bar strong,.cc-layout .cc-tool-grid button,.cc-layout .cc-tool-grid strong{
+  color:#B2BF80
+}
+.cc-layout .cc-status.success{color:#C2D69A}
+.cc-layout .cc-status.danger,.cc-layout .cc-alert-error,.cc-layout .cc-text-danger{color:#E2A092}
+.cc-layout .cc-status.info{color:#A9C4BD}
+.cc-layout .cc-status.pending,.cc-layout .cc-alert-warn{color:#D9C58B}
+.cc-layout .cc-status.muted{color:#C1C8B6}
+.cc-layout .cc-modal-head h2,.cc-layout .cc-tint-panel h2,.cc-layout .cc-empty strong{color:#E7E9D5}
+.cc-layout .cc-modal label,.cc-layout .cc-allocation-controls label,.cc-layout .cc-split-visual span,
+.cc-layout .cc-sos-panel p,.cc-layout .cc-sos-device small,.cc-layout .cc-loading-inline{
+  color:#B0B99B
+}
+.cc-layout .cc-sos-device{color:#E2A092}
