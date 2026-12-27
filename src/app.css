@@ -143,3 +143,143 @@ input::placeholder,textarea::placeholder{color:#8F9A7D}
   color:#B0B99B
 }
 .cc-layout .cc-sos-device{color:#E2A092}
+
+
+/* Readability pass: sized for comfortable reading at 110% browser zoom */
+.auth-screen,.cc-layout{font-size:16px;line-height:1.55}
+.auth-screen p,.cc-layout p{line-height:1.55}
+.auth-brand strong{font-size:22px}
+.auth-brand small{font-size:12px}
+.auth-eyebrow,.cc-eyebrow{font-size:13px;letter-spacing:1.25px}
+.auth-panel h1{font-size:clamp(38px,3.2vw,48px);line-height:1.12;letter-spacing:-1.2px}
+.auth-intro{font-size:17px;line-height:1.65}
+.auth-role-card strong{font-size:16px}
+.auth-role-card small{font-size:14px;line-height:1.5}
+.auth-role-radio{font-size:13px}
+.auth-google-button{font-size:17px;min-height:58px}
+.auth-footnote{font-size:13px;line-height:1.55}
+.auth-aside h2{font-size:clamp(40px,4vw,58px)}
+.auth-aside p{font-size:16px;line-height:1.65}
+.auth-aside-bottom{font-size:11px;letter-spacing:.9px}
+.auth-back-link{font-size:14px}
+.auth-selected-role strong{font-size:16px}
+.auth-selected-role small{font-size:13px}
+.auth-error{font-size:14px;line-height:1.55}
+.auth-text-button{font-size:14px}
+.auth-panel-message h1{font-size:clamp(34px,3vw,42px)}
+
+.cc-brand strong{font-size:19px}
+.cc-brand small{font-size:11px;letter-spacing:1px}
+.cc-side-label{font-size:12px;letter-spacing:1px}
+.cc-role-card small{font-size:12px}
+.cc-role-card strong{font-size:14px}
+.cc-role-card em{font-size:11px}
+.cc-nav-item{min-height:48px;gap:12px}
+.cc-nav-item strong{font-size:14px}
+.cc-nav-item>span{font-size:19px}
+.cc-nav-item i{font-size:12px}
+.cc-community-card strong{font-size:12px}
+.cc-community-card small{font-size:11px}
+.cc-sidebar-note p{font-size:12px;line-height:1.5}
+.cc-sidebar-footer{font-size:11px;line-height:1.65}
+.cc-breadcrumb{font-size:14px}
+.cc-network{font-size:12px}
+.cc-profile-button strong{font-size:14px}
+.cc-profile-button small{font-size:12px}
+.cc-signout{font-size:13px}
+.cc-content{padding:38px 40px 28px}
+.cc-page-heading h1{font-size:clamp(30px,2.8vw,38px);line-height:1.15;letter-spacing:-.8px}
+.cc-page-heading p{font-size:16px;line-height:1.5}
+.cc-button{font-size:15px;min-height:44px;padding:0 17px}
+.cc-hero{min-height:250px;padding:36px 38px}
+.cc-hero-kicker{font-size:13px;letter-spacing:1.2px}
+.cc-hero h2{font-size:clamp(31px,2.7vw,38px);line-height:1.15}
+.cc-hero p{font-size:16px;line-height:1.6}
+.cc-trust-note{font-size:13px}
+.cc-admin-count strong{font-size:38px}
+.cc-admin-count small{font-size:13px}
+.cc-stat{padding:20px}
+.cc-stat>span{width:34px;height:34px;font-size:18px}
+.cc-stat small{font-size:12px;letter-spacing:.8px}
+.cc-stat strong{font-size:28px}
+.cc-stat em{font-size:13px;line-height:1.45}
+.cc-section-title h2{font-size:24px;line-height:1.25}
+.cc-section-title p{font-size:14px}
+.cc-link{font-size:14px}
+.cc-service-card{padding:16px;min-height:148px;gap:10px}
+.cc-service-icon{width:42px;height:42px;font-size:21px}
+.cc-service-card strong{font-size:15px}
+.cc-service-card small{font-size:13px;line-height:1.45}
+.cc-service-card>i{font-size:16px}
+.cc-worker-card{padding:19px;gap:14px}
+.cc-worker-avatar{width:48px;height:48px;font-size:14px}
+.cc-worker-top strong{font-size:15px}
+.cc-worker-top small{font-size:13px}
+.cc-worker-top b{font-size:13px}
+.cc-verified,.cc-unverified{font-size:12px}
+.cc-worker-card>p{font-size:15px;line-height:1.55}
+.cc-worker-meta{font-size:13px;gap:14px}
+.cc-worker-skills i{font-size:12px;padding:6px 8px}
+.cc-worker-footer strong{font-size:17px}
+.cc-worker-footer small{font-size:12px}
+.cc-panel{padding:22px}
+.cc-panel-head h2{font-size:22px}
+.cc-panel-head p{font-size:14px;line-height:1.5}
+.cc-booking-line,.cc-job-line,.cc-payment-row{gap:14px;padding:16px 0}
+.cc-booking-main strong{font-size:15px}
+.cc-booking-main small{font-size:13px}
+.cc-booking-main p{font-size:14px}
+.cc-booking-date strong{font-size:14px}
+.cc-booking-date small{font-size:12px}
+.cc-booking-end>strong{font-size:15px}
+.cc-status{font-size:12px;padding:6px 9px}
+.cc-search-panel{padding:16px;gap:15px}
+.cc-search{height:48px;padding:0 14px}
+.cc-search>span{font-size:21px}
+.cc-search input{font-size:15px}
+.cc-select-label{font-size:13px;gap:9px}
+.cc-select-label select,.cc-allocation-controls select{font-size:13px;padding:11px}
+.cc-results-head h2{font-size:22px}
+.cc-results-head p{font-size:14px}
+.cc-badge{font-size:12px;padding:8px 10px}
+.cc-note{font-size:14px;line-height:1.55;padding:13px 15px}
+.cc-job-right>strong{font-size:17px}
+.cc-job-right small{font-size:12px}
+.cc-modal-head h2{font-size:27px}
+.cc-modal-head p{font-size:14px;line-height:1.55}
+.cc-modal label{font-size:14px}
+.cc-modal input,.cc-modal textarea,.cc-modal select{font-size:15px;padding:12px}
+.cc-modal-close{font-size:22px}
+.cc-toast{font-size:14px}
+.cc-alert-error,.cc-alert-warn{font-size:14px;line-height:1.55}
+.cc-loading-inline{font-size:14px}
+.cc-split-visual span,.cc-split-visual strong{font-size:14px}
+.cc-empty strong{font-size:18px}
+.cc-empty p{font-size:14px;line-height:1.5}
+
+/* Compact metadata stays smaller than body copy, but never drops to tiny 7–9px text. */
+.auth-screen small,.cc-layout small{font-size:max(12px,1em)}
+.auth-screen .auth-aside-bottom,.cc-layout .cc-eyebrow,.cc-layout .cc-stat small,
+.cc-layout .cc-status,.cc-layout .cc-badge,.cc-layout .cc-side-label,
+.cc-layout .cc-brand small,.cc-layout .cc-sidebar-footer{font-size:12px}
+.cc-layout .cc-worker-skills i,.cc-layout .cc-service-card small,
+.cc-layout .cc-worker-meta,.cc-layout .cc-booking-main small,
+.cc-layout .cc-booking-date small{font-size:13px}
+
+@media(max-width:850px){
+  .cc-content{padding:28px 22px 22px}
+  .cc-page-heading h1{font-size:clamp(28px,5vw,34px)}
+  .cc-hero h2{font-size:32px}
+}
+@media(max-width:560px){
+  .cc-content{padding:22px 14px}
+  .cc-topbar{padding:0 14px}
+  .cc-page-heading h1{font-size:28px}
+  .cc-page-heading p{font-size:15px}
+  .cc-hero h2{font-size:29px}
+  .cc-hero p{font-size:15px}
+  .cc-section-title h2{font-size:21px}
+  .cc-stat strong{font-size:23px}
+  .auth-panel h1{font-size:36px}
+  .auth-intro{font-size:16px}
+}
