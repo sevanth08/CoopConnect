@@ -44,6 +44,14 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let mounted = true
+    // Supabase returns OAuth errors in the URL fragment. Surface them instead of
+    // leaving the user on the login screen with no explanation.
+    const callbackParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+    const callbackError = callbackParams.get('error_description') || callbackParams.get('error')
+    if (callbackError) {
+      setError(callbackError)
+      window.history.replaceState({}, document.title, window.location.pathname + window.location.search)
+    }
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!mounted) return
       setProfileLoading(Boolean(nextSession))
@@ -100,11 +108,24 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     setError('')
     window.sessionStorage.setItem(ROLE_KEY, selectedRole)
     setRoleIntent(selectedRole)
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    })
-    if (oauthError) { setError(oauthError.message); setBusy(false) }
+    try {
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          // Use the current Vercel/local origin; it must be allowed in Supabase Auth URL Configuration.
+          redirectTo: window.location.origin,
+          // Always let users choose an account, including when Google has an existing session.
+          queryParams: { prompt: 'select_account' },
+        },
+      })
+      if (oauthError) setError(oauthError.message)
+    } catch (reason: unknown) {
+      setError(reason instanceof Error
+        ? reason.message
+        : 'Google sign-in could not start. Check your connection and try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const contextValue = useMemo(() => {

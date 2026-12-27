@@ -30,3 +30,9 @@ body{background:#1C271E}
 input,select,textarea{background:#263329;color:#E7E9D5;border-color:#46533D}
 input::placeholder,textarea::placeholder{color:#8F9A7D}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline-color:#B2BF80}
+
+
+/* Global readable text baseline */
+:root{font-size:16px}
+html{font-size:16px}
+body{font-size:16px;line-height:1.55}
