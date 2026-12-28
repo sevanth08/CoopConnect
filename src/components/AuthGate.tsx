@@ -15,6 +15,9 @@ const roleOptions: { role: AppRole; title: string; description: string; icon: st
 const validRole = (value: string | null): value is AppRole => value === 'customer' || value === 'worker' || value === 'admin'
 const currentLoginRole = (): AppRole | null => {
   if (typeof window === 'undefined') return null
+  // OAuth returns to the site root, so carry the selected portal through the callback URL.
+  const callbackRole = new URLSearchParams(window.location.search).get('login_role')
+  if (callbackRole && validRole(callbackRole)) return callbackRole
   const segment = window.location.pathname.split('/').filter(Boolean).pop() || ''
   return segment.startsWith('login-') && validRole(segment.slice(6)) ? segment.slice(6) as AppRole
     : window.location.pathname.startsWith('/login/') && validRole(segment) ? segment : null
@@ -104,7 +107,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     setRoleIntent(selectedRole)
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.origin },
+      options: { redirectTo: `${window.location.origin}/?login_role=${selectedRole}` },
     })
     if (oauthError) { setError(oauthError.message); setBusy(false) }
   }
