@@ -46,6 +46,15 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  // Keep the requested portal in sync when a signed-in user opens a portal URL directly.
+  useEffect(() => {
+    if (!pathRole) return
+    setSelectedRole(pathRole)
+    setRoleIntent(pathRole)
+    setActiveRole(pathRole)
+    window.sessionStorage.setItem(ROLE_KEY, pathRole)
+  }, [pathRole])
+
   useEffect(() => {
     let mounted = true
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
