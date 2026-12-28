@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 
 export type AppRole = 'customer' | 'worker' | 'admin'
 export type UserProfile = { id: string; email: string; full_name: string | null; role: AppRole; phone: string | null; address: string | null; avatar_url: string | null }
-type AuthContextValue = { session: Session; profile: UserProfile; refreshProfile: () => Promise<void>; signOut: () => Promise<void> }
+type AuthContextValue = { session: Session; profile: UserProfile; activeRole: AppRole; setActiveRole: (role: AppRole) => void; refreshProfile: () => Promise<void>; signOut: () => Promise<void> }
 const AuthContext = createContext<AuthContextValue | null>(null)
 const ROLE_KEY = 'coopconnect:login-role'
 const roleOptions: { role: AppRole; title: string; description: string; icon: string }[] = [
@@ -29,6 +29,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const pathRole = currentLoginRole()
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [activeRole, setActiveRole] = useState<AppRole>(pathRole || 'customer')
   const [sessionLoading, setSessionLoading] = useState(true)
   const [profileLoading, setProfileLoading] = useState(false)
   const [selectedRole, setSelectedRole] = useState<AppRole>(() => {
@@ -78,6 +79,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       setError('Your Google account is authenticated, but no CoopConnect profile was found. Run the migration, then sign out and sign in again.')
     } else {
       setProfile(data as UserProfile)
+      setActiveRole(roleIntent || (data.role as AppRole))
     }
     setProfileLoading(false)
   }
@@ -109,9 +111,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   const contextValue = useMemo(() => {
     if (!session || !profile) return null
-    return { session, profile, refreshProfile: loadProfile, signOut }
+    return { session, profile, activeRole, setActiveRole, refreshProfile: loadProfile, signOut }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, profile])
+  }, [session, profile, activeRole])
 
   if (sessionLoading || (session && profileLoading)) {
     return <div className="auth-loading"><div className="auth-loading-mark">co</div><strong>Opening your cooperative workspace…</strong><span>Checking your secure session</span></div>
@@ -150,10 +152,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     </main>
   }
 
-  if (profile && roleIntent && profile.role !== roleIntent) {
-    const actual = roleOptions.find((row) => row.role === profile.role)?.title || profile.role
-    const requested = roleOptions.find((row) => row.role === roleIntent)?.title || roleIntent
-    return <main className="auth-screen auth-screen-compact"><section className="auth-panel auth-panel-message"><div className="auth-brand"><span className="auth-logo">co</span><span><strong>coopconnect</strong><small>WORKER-OWNED SERVICES</small></span></div><div className="auth-error-icon">!</div><div className="auth-eyebrow">WORKSPACE ACCESS CHECK</div><h1>This account is registered as <em>{actual}.</em></h1><p className="auth-intro">You selected {requested}, but this Google account is assigned to {actual}. Choosing a login portal cannot promote an account to a different role.</p><button className="auth-google-button" onClick={() => { window.sessionStorage.removeItem(ROLE_KEY); setRoleIntent(null); setSelectedRole(profile.role) }}>Continue to my {actual} workspace</button><button className="auth-text-button" onClick={signOut}>Sign out and use another account</button></section><aside className="auth-aside auth-aside-small"><h2>Right access,<br /><em>right workspace.</em></h2><p>Every role is checked against the cooperative database.</p></aside></main>
+  if (profile && roleIntent === 'admin' && profile.role !== 'admin') {
+    return <main className="auth-screen auth-screen-compact"><section className="auth-panel auth-panel-message"><div className="auth-brand"><span className="auth-logo">co</span><span><strong>coopconnect</strong><small>WORKER-OWNED SERVICES</small></span></div><div className="auth-error-icon">!</div><div className="auth-eyebrow">ADMIN ACCESS CHECK</div><h1>Administrator access is restricted.</h1><p className="auth-intro">This Google account is not assigned the cooperative administrator role.</p><button className="auth-google-button" onClick={() => { window.sessionStorage.removeItem(ROLE_KEY); setRoleIntent(null); setSelectedRole(profile.role); setActiveRole(profile.role) }}>Continue to my {roleOptions.find((row) => row.role === profile.role)?.title || 'member'} workspace</button><button className="auth-text-button" onClick={signOut}>Sign out</button></section><aside className="auth-aside auth-aside-small"><h2>Secure access<br /><em>for every member.</em></h2></aside></main>
   }
 
   if (session && !profile) {
