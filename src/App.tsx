@@ -4,7 +4,7 @@ import { supabase } from './lib/supabase'
 import './app.css'
 
 type Page = 'Overview' | 'Find workers' | 'My bookings' | 'My jobs' | 'Earnings & welfare' | 'Workforce' | 'Allocation desk' | 'Demand insights' | 'Payments'
-type Worker = { profile_id: string; display_name: string; service_categories: string[]; skills: string[]; experience_years: number; hourly_rate: number; availability: string; service_area: string; bio: string; verified: boolean; rating: number; jobs_completed: number }
+type Worker = { profile_id: string; display_name: string; service_categories: string[]; skills: string[]; experience_years: number; hourly_rate: number; availability: string; service_area: string; service_latitude?: number | null; service_longitude?: number | null; bio: string; verified: boolean; rating: number; jobs_completed: number }
 type Booking = { id: string; customer_id: string; worker_id: string | null; preferred_worker_id: string | null; service_category: string; service_title: string; description: string; scheduled_date: string; scheduled_time: string; address: string; amount: number; status: 'requested' | 'emergency' | 'assigned' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; priority: boolean; created_at: string }
 type Payment = { id: string; booking_id: string; customer_id: string; worker_id: string; gross_amount: number; worker_share: number; welfare_share: number; operations_share: number; payment_status: string; created_at: string }
 type Welfare = { id: string; worker_id: string; booking_id: string; contribution_amount: number; created_at: string }
@@ -29,6 +29,21 @@ const today = () => { const d = new Date(); return new Date(d.getTime() - d.getT
 const statusLabel = (status: Booking['status']) => ({ requested: 'Awaiting assignment', emergency: 'Emergency request', assigned: 'Assigned', accepted: 'Accepted', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled' }[status])
 const statusClass = (status: Booking['status']) => status === 'completed' ? 'success' : status === 'emergency' ? 'danger' : status === 'cancelled' ? 'muted' : status === 'in_progress' ? 'info' : 'pending'
 const roleName = (role: AppRole) => role === 'customer' ? 'Customer' : role === 'worker' ? 'Cooperative worker' : 'Cooperative admin'
+const distanceBetweenKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+  const radians = (degrees: number) => degrees * Math.PI / 180
+  const dLat = radians(lat2 - lat1)
+  const dLon = radians(lon2 - lon1)
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * Math.sin(dLon / 2) ** 2
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+const getCurrentCoordinates = () => new Promise<{ latitude: number; longitude: number }>((resolve, reject) => {
+  if (!navigator.geolocation) { reject(new Error('Location is not available in this browser.')); return }
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }),
+    (error) => reject(new Error(error.code === 1 ? 'Location permission was denied. Allow location access in your browser and try again.' : error.code === 2 ? 'Your location could not be detected. Please try again.' : 'Location request timed out. Please try again.')),
+    { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 }
+  )
+})
 
 export default function App() {
   const { session, profile, refreshProfile, signOut } = useAuth()
@@ -52,6 +67,9 @@ export default function App() {
   const [bookingPriority, setBookingPriority] = useState(false)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All services')
+  const [customerLocation, setCustomerLocation] = useState<{ latitude: number; longitude: number } | null>(null)
+  const [customerLocationLoading, setCustomerLocationLoading] = useState(false)
+  const [customerLocationError, setCustomerLocationError] = useState('')
   const [workforceSearch, setWorkforceSearch] = useState('')
   const [assignments, setAssignments] = useState<Record<string, string>>({})
   const [period, setPeriod] = useState<'week' | 'month'>('week')
@@ -80,11 +98,26 @@ export default function App() {
   useEffect(() => { void refreshData() }, [refreshData, profile.id])
 
   const verifiedWorkers = useMemo(() => workers.filter((worker) => worker.verified), [workers])
-  const visibleWorkers = useMemo(() => verifiedWorkers.filter((worker) => {
-    const categoryMatch = category === 'All services' || worker.service_categories.includes(category)
-    const haystack = (worker.display_name + ' ' + worker.service_categories.join(' ') + ' ' + worker.skills.join(' ')).toLowerCase()
-    return categoryMatch && haystack.includes(search.toLowerCase())
-  }), [verifiedWorkers, category, search])
+  const visibleWorkers = useMemo(() => {
+    const filtered = verifiedWorkers.filter((worker) => {
+      const categoryMatch = category === 'All services' || worker.service_categories.includes(category)
+      const haystack = (worker.display_name + ' ' + worker.service_categories.join(' ') + ' ' + worker.skills.join(' ')).toLowerCase()
+      return categoryMatch && haystack.includes(search.toLowerCase())
+    })
+    if (!customerLocation) return filtered
+    return [...filtered].sort((a, b) => {
+      const distanceA = a.service_latitude == null || a.service_longitude == null ? Number.POSITIVE_INFINITY : distanceBetweenKm(customerLocation.latitude, customerLocation.longitude, a.service_latitude, a.service_longitude)
+      const distanceB = b.service_latitude == null || b.service_longitude == null ? Number.POSITIVE_INFINITY : distanceBetweenKm(customerLocation.latitude, customerLocation.longitude, b.service_latitude, b.service_longitude)
+      return distanceA - distanceB
+    })
+  }, [verifiedWorkers, category, search, customerLocation])
+  const requestCustomerLocation = async () => {
+    setCustomerLocationLoading(true)
+    setCustomerLocationError('')
+    try { setCustomerLocation(await getCurrentCoordinates()) }
+    catch (error) { setCustomerLocationError(error instanceof Error ? error.message : 'Could not access your location.') }
+    finally { setCustomerLocationLoading(false) }
+  }
   const pendingBookings = bookings.filter((booking) => ['requested', 'emergency', 'assigned'].includes(booking.status))
   const workerJobs = bookings.filter((booking) => booking.worker_id === profile.id && ['assigned', 'accepted', 'in_progress', 'completed'].includes(booking.status))
   const myPayments = payments.filter((payment) => payment.worker_id === profile.id)
@@ -200,7 +233,7 @@ export default function App() {
           {loading && <div className="cc-loading-inline"><span className="cc-spinner" /> Loading your saved workspace data…</div>}
 
           {!loading && role === 'customer' && page === 'Overview' && <CustomerOverview name={displayName} bookings={bookings} workers={verifiedWorkers} onFind={() => setPage('Find workers')} onBook={(worker) => openBooking(worker, worker.service_categories[0] || 'Repairs')} onService={(service) => openBooking(null, service)} />}
-          {!loading && role === 'customer' && page === 'Find workers' && <FindWorkers workers={visibleWorkers} search={search} setSearch={setSearch} category={category} setCategory={setCategory} onBook={(worker) => openBooking(worker, worker.service_categories[0] || 'Repairs')} />}
+          {!loading && role === 'customer' && page === 'Find workers' && <FindWorkers workers={visibleWorkers} search={search} setSearch={setSearch} category={category} setCategory={setCategory} customerLocation={customerLocation} locationLoading={customerLocationLoading} locationError={customerLocationError} onUseLocation={requestCustomerLocation} onBook={(worker) => openBooking(worker, worker.service_categories[0] || 'Repairs')} />}
           {!loading && role === 'customer' && page === 'My bookings' && <CustomerBookings bookings={bookings} workers={workers} onFind={() => setPage('Find workers')} onCancel={cancelBooking} busy={busy} />}
 
           {!loading && role === 'worker' && page === 'Overview' && <WorkerOverview name={displayName} profile={profile} bookings={workerJobs} payments={myPayments} welfare={myWelfare} onNavigate={setPage} onUpdate={updateJob} busy={busy} />}
@@ -236,12 +269,26 @@ function CustomerOverview({ name, bookings, workers, onFind, onBook, onService }
   </div>
 }
 
-function FindWorkers({ workers, search, setSearch, category, setCategory, onBook }: { workers: Worker[]; search: string; setSearch: (v: string) => void; category: string; setCategory: (v: string) => void; onBook: (worker: Worker) => void }) {
-  return <div className="cc-stack"><div className="cc-search-panel"><label className="cc-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search worker, service or skill…"/></label><label className="cc-select-label">Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option>All services</option>{services.map((service) => <option key={service.name}>{service.name}</option>)}</select></label></div><div className="cc-results-head"><div><h2>{workers.length} verified worker(s)</h2><p>Loaded from the cooperative database.</p></div><span className="cc-badge">Verified profiles only</span></div>{workers.length ? <div className="cc-worker-grid cc-large-grid">{workers.map((worker) => <WorkerCard key={worker.profile_id} worker={worker} onBook={() => onBook(worker)}/>)}</div> : <Empty title="No matching workers" text="Try another category or ask the cooperative admin to add verified worker profiles."/>}</div>
+function FindWorkers({ workers, search, setSearch, category, setCategory, customerLocation, locationLoading, locationError, onUseLocation, onBook }: { workers: Worker[]; search: string; setSearch: (v: string) => void; category: string; setCategory: (v: string) => void; customerLocation: { latitude: number; longitude: number } | null; locationLoading: boolean; locationError: string; onUseLocation: () => void; onBook: (worker: Worker) => void }) {
+  return <div className="cc-stack">
+    <div className="cc-search-panel">
+      <label className="cc-search"><span>⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search worker, service or skill…"/></label>
+      <label className="cc-select-label">Category<select value={category} onChange={(event) => setCategory(event.target.value)}><option>All services</option>{services.map((service) => <option key={service.name}>{service.name}</option>)}</select></label>
+      <button className="cc-button cc-secondary cc-location-button" onClick={onUseLocation} disabled={locationLoading}>{locationLoading ? 'Finding you…' : customerLocation ? '↻ Refresh location' : '⌖ Use my location'}</button>
+    </div>
+    {locationError && <div className="cc-alert cc-alert-error">{locationError}</div>}
+    {customerLocation && <div className="cc-location-message">✓ Your location is active. Workers with a saved service location are sorted nearest first. Your location is used only on this device and is not saved.</div>}
+    <div className="cc-results-head"><div><h2>{workers.length} verified worker(s)</h2><p>{customerLocation ? 'Sorted by distance where a worker location is available.' : 'Loaded from the cooperative database. Share your location to sort by distance.'}</p></div><span className="cc-badge">Verified profiles only</span></div>
+    {workers.length ? <div className="cc-worker-grid cc-large-grid">{workers.map((worker) => {
+      const distanceKm = customerLocation && worker.service_latitude != null && worker.service_longitude != null
+        ? distanceBetweenKm(customerLocation.latitude, customerLocation.longitude, worker.service_latitude, worker.service_longitude)
+        : null
+      return <WorkerCard key={worker.profile_id} worker={worker} distanceKm={distanceKm} hasCustomerLocation={Boolean(customerLocation)} onBook={() => onBook(worker)}/>
+    })}</div> : <Empty title="No matching workers" text="Try another category or ask the cooperative admin to add verified worker profiles."/>}
+  </div>
 }
-
-function WorkerCard({ worker, onBook }: { worker: Worker; onBook: () => void }) {
-  return <article className="cc-worker-card"><div className="cc-worker-top"><span className="cc-worker-avatar">{initials(worker.display_name)}</span><div><strong>{worker.display_name}</strong><small>{worker.service_categories.join(' · ')}</small><span className="cc-verified">✓ Verified cooperative member</span></div><b>★ {Number(worker.rating || 0).toFixed(1)}</b></div><p>{worker.bio || worker.skills.join(' · ') || 'Skilled cooperative worker.'}</p><div className="cc-worker-meta"><span>⌖ {worker.service_area}</span><span>◷ {worker.experience_years} year(s)</span></div><div className="cc-worker-skills">{worker.skills.slice(0,4).map((skill) => <i key={skill}>{skill}</i>)}</div><div className="cc-worker-footer"><span><strong>{money(Number(worker.hourly_rate))}</strong><small>Indicative cooperative rate</small></span><button className="cc-button cc-primary" onClick={onBook}>Request worker →</button></div></article>
+function WorkerCard({ worker, onBook, distanceKm, hasCustomerLocation = false }: { worker: Worker; onBook: () => void; distanceKm?: number | null; hasCustomerLocation?: boolean }) {
+  return <article className="cc-worker-card"><div className="cc-worker-top"><span className="cc-worker-avatar">{initials(worker.display_name)}</span><div><strong>{worker.display_name}</strong><small>{worker.service_categories.join(' · ')}</small><span className="cc-verified">✓ Verified cooperative member</span></div><b>★ {Number(worker.rating || 0).toFixed(1)}</b></div><p>{worker.bio || worker.skills.join(' · ') || 'Skilled cooperative worker.'}</p><div className="cc-worker-meta"><span>⌖ {worker.service_area}</span><span>◷ {worker.experience_years} year(s)</span></div>{hasCustomerLocation && <div className="cc-distance-line">{distanceKm == null ? 'Worker has not added a location yet' : '⌖ ' + (distanceKm < 1 ? Math.round(distanceKm * 1000) + ' m away' : distanceKm.toFixed(1) + ' km away')}</div>}<div className="cc-worker-skills">{worker.skills.slice(0,4).map((skill) => <i key={skill}>{skill}</i>)}</div><div className="cc-worker-footer"><span><strong>{money(Number(worker.hourly_rate))}</strong><small>Indicative cooperative rate</small></span><button className="cc-button cc-primary" onClick={onBook}>Request worker →</button></div></article>
 }
 
 function CustomerBookings({ bookings, workers, onFind, onCancel, busy }: { bookings: Booking[]; workers: Worker[]; onFind: () => void; onCancel: (id: string) => void; busy: boolean }) {
@@ -321,14 +368,27 @@ function ProfileDialog({profile,role,worker,onClose,onSaved}:{profile:UserProfil
   const [rate,setRate]=useState(String(worker?.hourly_rate || 0))
   const [availability,setAvailability]=useState(worker?.availability || 'Available')
   const [bio,setBio]=useState(worker?.bio || '')
+  const [serviceCoordinates,setServiceCoordinates]=useState<{latitude:number|null;longitude:number|null}>({latitude:worker?.service_latitude ?? null,longitude:worker?.service_longitude ?? null})
+  const [locationLoading,setLocationLoading]=useState(false)
+  const [locationMessage,setLocationMessage]=useState('')
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')
+  const captureServiceLocation=async()=>{
+    setLocationLoading(true);setLocationMessage('')
+    try{
+      const coords=await getCurrentCoordinates()
+      setServiceCoordinates({latitude:Number(coords.latitude.toFixed(3)),longitude:Number(coords.longitude.toFixed(3))})
+      setLocationMessage('Approximate location captured. Save your profile to share it with customers.')
+    }catch(locationError){
+      setLocationMessage(locationError instanceof Error?locationError.message:'Could not access your location.')
+    }finally{setLocationLoading(false)}
+  }
   const save=async(event:FormEvent)=>{
     event.preventDefault();setSaving(true);setError('')
     const {error:profileError}=await supabase.from('profiles').update({full_name:name.trim(),phone:phone.trim(),address:address.trim()}).eq('id',profile.id)
     if(profileError){setError(profileError.message);setSaving(false);return}
     if(role==='worker'){
-      const workerPayload={display_name:name.trim() || profile.email,service_categories:categories.split(',').map(v=>v.trim()).filter(Boolean),skills:skills.split(',').map(v=>v.trim()).filter(Boolean),experience_years:Math.max(0,Number(experience)||0),hourly_rate:Math.max(0,Number(rate)||0),availability,service_area:address.trim(),bio}
+      const workerPayload={display_name:name.trim() || profile.email,service_categories:categories.split(',').map(v=>v.trim()).filter(Boolean),skills:skills.split(',').map(v=>v.trim()).filter(Boolean),experience_years:Math.max(0,Number(experience)||0),hourly_rate:Math.max(0,Number(rate)||0),availability,service_area:address.trim(),service_latitude:serviceCoordinates.latitude,service_longitude:serviceCoordinates.longitude,bio}
       const result=worker
         ? await supabase.from('worker_profiles').update(workerPayload).eq('profile_id',profile.id)
         : await supabase.from('worker_profiles').insert({profile_id:profile.id,...workerPayload,verified:false})
@@ -336,7 +396,7 @@ function ProfileDialog({profile,role,worker,onClose,onSaved}:{profile:UserProfil
     }
     setSaving(false);await onSaved()
   }
-  return <div className="cc-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose()}}><section className="cc-modal"><div className="cc-modal-head"><div><span className="cc-eyebrow">ACCOUNT SETTINGS</span><h2>Your profile</h2><p>Your Google identity and saved details appear throughout your workspace.</p></div><button className="cc-modal-close" onClick={onClose}>×</button></div><form onSubmit={save}><div className="cc-profile-summary"><span className="cc-avatar">{initials(name || profile.email)}</span><div><strong>{profile.email}</strong><small>{roleName(role)} · Role managed by the cooperative</small></div></div><label>Display name<input value={name} onChange={(e)=>setName(e.target.value)} required/></label><label>Phone number<input value={phone} onChange={(e)=>setPhone(e.target.value)} placeholder="+91…"/></label><label>Service area / address<textarea value={address} onChange={(e)=>setAddress(e.target.value)} rows={2} placeholder="Locality or service address"/></label>{role==='worker'&&<div className="cc-worker-settings"><span className="cc-eyebrow">WORKER PROFILE</span><label>Service categories<input value={categories} onChange={(e)=>setCategories(e.target.value)} placeholder="Electrical, Plumbing"/></label><label>Skills<input value={skills} onChange={(e)=>setSkills(e.target.value)} placeholder="Wiring, Fan repair"/></label><div className="cc-form-grid"><label>Experience (years)<input type="number" min="0" value={experience} onChange={(e)=>setExperience(e.target.value)}/></label><label>Indicative rate (₹)<input type="number" min="0" value={rate} onChange={(e)=>setRate(e.target.value)}/></label></div><label>Availability<select value={availability} onChange={(e)=>setAvailability(e.target.value)}><option>Available</option><option>Available today</option><option>Available in 30 min</option><option>Unavailable</option></select></label><label>About you<textarea rows={3} value={bio} onChange={(e)=>setBio(e.target.value)}/></label><p className="cc-muted">Editing your profile does not grant verification. A cooperative administrator must verify the worker record.</p></div>}{error&&<div className="cc-alert cc-alert-error">{error}</div>}<div className="cc-modal-actions"><button type="button" className="cc-button cc-secondary" onClick={onClose}>Close</button><button className="cc-button cc-primary" disabled={saving}>{saving?'Saving…':'Save profile'}</button></div></form></section></div>
+  return <div className="cc-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose()}}><section className="cc-modal"><div className="cc-modal-head"><div><span className="cc-eyebrow">ACCOUNT SETTINGS</span><h2>Your profile</h2><p>Your Google identity and saved details appear throughout your workspace.</p></div><button className="cc-modal-close" onClick={onClose}>×</button></div><form onSubmit={save}><div className="cc-profile-summary"><span className="cc-avatar">{initials(name || profile.email)}</span><div><strong>{profile.email}</strong><small>{roleName(role)} · Role managed by the cooperative</small></div></div><label>Display name<input value={name} onChange={(e)=>setName(e.target.value)} required/></label><label>Phone number<input value={phone} onChange={(e)=>setPhone(e.target.value)} placeholder="+91…"/></label><label>Service area / address<textarea value={address} onChange={(e)=>setAddress(e.target.value)} rows={2} placeholder="Locality or service address"/></label>{role==='worker'&&<div className="cc-worker-settings"><span className="cc-eyebrow">WORKER PROFILE</span><label>Service categories<input value={categories} onChange={(e)=>setCategories(e.target.value)} placeholder="Electrical, Plumbing"/></label><label>Skills<input value={skills} onChange={(e)=>setSkills(e.target.value)} placeholder="Wiring, Fan repair"/></label><div className="cc-form-grid"><label>Experience (years)<input type="number" min="0" value={experience} onChange={(e)=>setExperience(e.target.value)}/></label><label>Indicative rate (₹)<input type="number" min="0" value={rate} onChange={(e)=>setRate(e.target.value)}/></label></div><label>Availability<select value={availability} onChange={(e)=>setAvailability(e.target.value)}><option>Available</option><option>Available today</option><option>Available in 30 min</option><option>Unavailable</option></select></label><div className="cc-location-setting"><button type="button" className="cc-button cc-secondary" onClick={()=>void captureServiceLocation()} disabled={locationLoading}>{locationLoading?'Getting location…':serviceCoordinates.latitude==null?'⌖ Use my current location':'↻ Update service location'}</button><small>{serviceCoordinates.latitude==null?'Share an approximate location so customers can see how far away you are.':'Approximate service location is ready and will be saved with your profile.'}</small>{locationMessage&&<small className="cc-location-status">{locationMessage}</small>}</div><label>About you<textarea rows={3} value={bio} onChange={(e)=>setBio(e.target.value)}/></label><p className="cc-muted">Editing your profile does not grant verification. A cooperative administrator must verify the worker record.</p></div>}{error&&<div className="cc-alert cc-alert-error">{error}</div>}<div className="cc-modal-actions"><button type="button" className="cc-button cc-secondary" onClick={onClose}>Close</button><button className="cc-button cc-primary" disabled={saving}>{saving?'Saving…':'Save profile'}</button></div></form></section></div>
 }
 
 function BookingDialog({worker,category,priority,busy,setPriority,onClose,onSubmit}:{worker:Worker|null;category:string;priority:boolean;busy:boolean;setPriority:(v:boolean)=>void;onClose:()=>void;onSubmit:(draft:{category:string;title:string;description:string;date:string;time:string;address:string;amount:number;priority:boolean})=>void}) {
