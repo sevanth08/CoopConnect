@@ -3,7 +3,7 @@ import { useAuth, type AppRole, type UserProfile } from './components/AuthGate'
 import { supabase } from './lib/supabase'
 import './app.css'
 
-type Page = 'Overview' | 'Find workers' | 'My bookings' | 'My jobs' | 'Earnings & welfare' | 'Workforce' | 'Allocation desk' | 'Demand insights' | 'Payments'
+type Page = 'Overview' | 'Find workers' | 'My bookings' | 'My jobs' | 'Earnings & welfare' | 'Workforce' | 'Customers' | 'Allocation desk' | 'Demand insights' | 'Payments'
 type Worker = { profile_id: string; display_name: string; service_categories: string[]; skills: string[]; experience_years: number; hourly_rate: number; availability: string; service_area: string; service_latitude?: number | null; service_longitude?: number | null; bio: string; verified: boolean; rating: number; jobs_completed: number }
 type Booking = { id: string; customer_id: string; worker_id: string | null; preferred_worker_id: string | null; service_category: string; service_title: string; description: string; scheduled_date: string; scheduled_time: string; address: string; amount: number; status: 'requested' | 'emergency' | 'assigned' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'; priority: boolean; created_at: string }
 type Payment = { id: string; booking_id: string; customer_id: string; worker_id: string; gross_amount: number; worker_share: number; welfare_share: number; operations_share: number; payment_status: string; created_at: string }
@@ -20,7 +20,7 @@ const services = [
 const navigation: Record<AppRole, { label: Page; icon: string }[]> = {
   customer: [{ label: 'Overview', icon: '⌂' }, { label: 'Find workers', icon: '⌕' }, { label: 'My bookings', icon: '▤' }],
   worker: [{ label: 'Overview', icon: '⌂' }, { label: 'My jobs', icon: '▣' }, { label: 'Earnings & welfare', icon: '↗' }],
-  admin: [{ label: 'Overview', icon: '⌂' }, { label: 'Workforce', icon: '♙' }, { label: 'Allocation desk', icon: '⇄' }, { label: 'Demand insights', icon: '⌁' }, { label: 'Payments', icon: '₹' }],
+  admin: [{ label: 'Overview', icon: '⌂' }, { label: 'Workforce', icon: '♙' }, { label: 'Customers', icon: '♧' }, { label: 'Allocation desk', icon: '⇄' }, { label: 'Demand insights', icon: '⌁' }, { label: 'Payments', icon: '₹' }],
 }
 const money = (value: number) => '₹' + Math.round(Number(value || 0)).toLocaleString('en-IN')
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || 'CC'
@@ -46,14 +46,15 @@ const getCurrentCoordinates = () => new Promise<{ latitude: number; longitude: n
 })
 
 export default function App() {
-  const { session, profile, refreshProfile, signOut } = useAuth()
-  const role = profile.role
+  const { session, profile, activeRole, setActiveRole, refreshProfile, signOut } = useAuth()
+  const role = activeRole
   const email = session.user.email || profile.email
   const displayName = profile.full_name || String(session.user.user_metadata?.full_name || session.user.user_metadata?.name || email.split('@')[0] || 'Member')
   const avatar = profile.avatar_url || String(session.user.user_metadata?.avatar_url || session.user.user_metadata?.picture || '')
   const [page, setPage] = useState<Page>('Overview')
   const [bookings, setBookings] = useState<Booking[]>([])
   const [workers, setWorkers] = useState<Worker[]>([])
+  const [members, setMembers] = useState<UserProfile[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [welfare, setWelfare] = useState<Welfare[]>([])
   const [loading, setLoading] = useState(true)
@@ -80,22 +81,27 @@ export default function App() {
   const refreshData = useCallback(async () => {
     setLoading(true)
     setDbError('')
-    const [bookingResult, workerResult, paymentResult, welfareResult] = await Promise.all([
+    const [bookingResult, workerResult, paymentResult, welfareResult, memberResult] = await Promise.all([
       supabase.from('bookings').select('*').order('created_at', { ascending: false }),
       supabase.from('worker_profiles').select('*').order('display_name', { ascending: true }),
       supabase.from('payments').select('*').order('created_at', { ascending: false }),
       supabase.from('welfare_records').select('*').order('created_at', { ascending: false }),
+      role === 'admin' ? supabase.from('profiles').select('id,email,full_name,role,phone,address,avatar_url').order('created_at', { ascending: false }) : Promise.resolve({data:[],error:null}),
     ])
-    const error = bookingResult.error || workerResult.error || paymentResult.error || welfareResult.error
+    const error = bookingResult.error || workerResult.error || paymentResult.error || welfareResult.error || memberResult.error
     if (error) setDbError(error.message)
     setBookings((bookingResult.data || []) as Booking[])
     setWorkers((workerResult.data || []) as Worker[])
     setPayments((paymentResult.data || []) as Payment[])
     setWelfare((welfareResult.data || []) as Welfare[])
+    setMembers((memberResult.data || []) as UserProfile[])
     setLoading(false)
-  }, [])
+  }, [role])
 
-  useEffect(() => { void refreshData() }, [refreshData, profile.id])
+  useEffect(() => { void refreshData() }, [refreshData, profile.id, role])
+  useEffect(() => {
+    if (!navigation[role].some((item) => item.label === page)) setPage('Overview')
+  }, [role, page])
 
   const verifiedWorkers = useMemo(() => workers.filter((worker) => worker.verified), [workers])
   const visibleWorkers = useMemo(() => {
@@ -197,7 +203,8 @@ export default function App() {
     'My bookings': 'Track service requests created by your signed-in account.',
     'My jobs': 'Only jobs assigned to your worker account appear here.',
     'Earnings & welfare': 'Your completed work and welfare allocations.',
-    Workforce: 'Manage worker profiles and verification status.',
+    Workforce: 'Review worker applications, profiles and verification status.',
+    Customers: 'View registered customer accounts and their contact details.',
     'Allocation desk': 'Assign incoming requests to verified cooperative members.',
     'Demand insights': 'Booking-derived service demand, not a simulated AI prediction.',
     Payments: 'Completed jobs and the transparent 75 / 10 / 15 allocation.',
@@ -221,6 +228,8 @@ export default function App() {
             <span className="cc-network"><i /> Secure cooperative workspace</span>
             <button className="cc-icon-button" title="Notifications" onClick={() => notify('You are up to date. New bookings and assignments appear in this workspace.')}>♧</button>
             <button className="cc-profile-button" onClick={() => setProfileOpen(true)} title="Edit your profile">{avatar ? <img src={avatar} alt="" /> : <span className="cc-avatar">{initials(displayName)}</span>}<span><strong>{displayName}</strong><small>{email}</small></span><b>⌄</b></button>
+            {profile.role === 'admin' && role !== 'admin' && <button className="cc-signout" onClick={() => { setActiveRole('admin'); setPage('Overview') }}>Admin workspace</button>}
+            {role !== 'admin' && <button className="cc-signout" onClick={() => { if (role === 'worker' && !window.confirm('Are you sure you want to continue to your Customer workspace?')) return; setActiveRole(role === 'customer' ? 'worker' : 'customer'); setPage('Overview') }}>{role === 'customer' ? 'Worker workspace' : 'Customer workspace'}</button>}
             <button className="cc-signout" onClick={() => void signOut()}>Sign out</button>
           </div>
         </header>
@@ -236,12 +245,15 @@ export default function App() {
           {!loading && role === 'customer' && page === 'Find workers' && <FindWorkers workers={visibleWorkers} search={search} setSearch={setSearch} category={category} setCategory={setCategory} customerLocation={customerLocation} locationLoading={customerLocationLoading} locationError={customerLocationError} onUseLocation={requestCustomerLocation} onBook={(worker) => openBooking(worker, worker.service_categories[0] || 'Repairs')} />}
           {!loading && role === 'customer' && page === 'My bookings' && <CustomerBookings bookings={bookings} workers={workers} onFind={() => setPage('Find workers')} onCancel={cancelBooking} busy={busy} />}
 
-          {!loading && role === 'worker' && page === 'Overview' && <WorkerOverview name={displayName} profile={profile} bookings={workerJobs} payments={myPayments} welfare={myWelfare} onNavigate={setPage} onUpdate={updateJob} busy={busy} />}
-          {!loading && role === 'worker' && page === 'My jobs' && <WorkerJobs bookings={workerJobs} onUpdate={updateJob} busy={busy} />}
-          {!loading && role === 'worker' && page === 'Earnings & welfare' && <WorkerWelfare payments={myPayments} welfare={myWelfare} />}
+          {!loading && role === 'worker' && !workers.some((row) => row.profile_id === profile.id) && <WorkerRegistration profile={profile} onSubmitted={async () => { await refreshData(); notify('Worker application submitted. It is pending admin verification.') }} />}
+          {!loading && role === 'worker' && workers.some((row) => row.profile_id === profile.id && !row.verified) && <section className="cc-panel"><span className="cc-eyebrow">APPLICATION RECEIVED</span><h2>Waiting for cooperative verification</h2><p>Your worker details have been submitted. The admin team will review your application. You can switch back to your Customer workspace while you wait.</p></section>}
+          {!loading && role === 'worker' && workers.some((row) => row.profile_id === profile.id && row.verified) && page === 'Overview' && <WorkerOverview name={displayName} profile={profile} bookings={workerJobs} payments={myPayments} welfare={myWelfare} onNavigate={setPage} onUpdate={updateJob} busy={busy} />}
+          {!loading && role === 'worker' && workers.some((row) => row.profile_id === profile.id && row.verified) && page === 'My jobs' && <WorkerJobs bookings={workerJobs} onUpdate={updateJob} busy={busy} />}
+          {!loading && role === 'worker' && workers.some((row) => row.profile_id === profile.id && row.verified) && page === 'Earnings & welfare' && <WorkerWelfare payments={myPayments} welfare={myWelfare} />}
 
           {!loading && role === 'admin' && page === 'Overview' && <AdminOverview bookings={bookings} workers={workers} onNavigate={setPage} sosActive={sosActive} sosText={sosText} onSos={() => { const next = !sosActive; setSosActive(next); setSosText(next ? 'Demo SOS toggled at ' + new Date().toLocaleTimeString() : 'Demo signal reset at ' + new Date().toLocaleTimeString()); notify(next ? 'Local SOS demo triggered. No ESP32 signal was sent.' : 'SOS demo reset.') }} />}
-          {!loading && role === 'admin' && page === 'Workforce' && <Workforce workers={workers.filter((worker) => (worker.display_name + ' ' + worker.service_categories.join(' ') + ' ' + worker.skills.join(' ')).toLowerCase().includes(workforceSearch.toLowerCase()))} search={workforceSearch} setSearch={setWorkforceSearch} onVerify={setVerification} busy={busy} />}
+          {!loading && role === 'admin' && page === 'Workforce' && <Workforce workers={workers.filter((worker) => (worker.display_name + ' ' + worker.service_categories.join(' ') + ' ' + worker.skills.join(' ')).toLowerCase().includes(workforceSearch.toLowerCase()))} members={members} search={workforceSearch} setSearch={setWorkforceSearch} onVerify={setVerification} busy={busy} />}
+          {!loading && role === 'admin' && page === 'Customers' && <CustomerDirectory members={members.filter((member) => member.role === 'customer')} />}
           {!loading && role === 'admin' && page === 'Allocation desk' && <AllocationDesk bookings={pendingBookings} workers={verifiedWorkers} choices={assignments} setChoice={(id, value) => setAssignments((current) => ({ ...current, [id]: value }))} onAssign={assignJob} busy={busy} />}
           {!loading && role === 'admin' && page === 'Demand insights' && <DemandInsights bookings={bookings} period={period} setPeriod={setPeriod} />}
           {!loading && role === 'admin' && page === 'Payments' && <Payments payments={payments} showSplit={showSplit} setShowSplit={setShowSplit} />}
@@ -326,8 +338,11 @@ function AdminOverview({ bookings, workers, onNavigate, sosActive, sosText, onSo
   return <div className="cc-stack"><section className="cc-hero cc-admin-hero"><div><span className="cc-hero-kicker">COOPERATIVE OPERATIONS</span><h2>Fair work grows<br/>when we <em>grow together.</em></h2><p>Manage real booking records, worker verification and cooperative job allocation.</p><button className="cc-button cc-light" onClick={() => onNavigate('Allocation desk')}>Open allocation desk →</button></div><div className="cc-admin-count"><strong>{waiting.length}</strong><small>Requests waiting for assignment</small></div></section><div className="cc-stat-grid"><Stat label="OPEN REQUESTS" value={String(waiting.length)} note="Awaiting assignment" icon="▣"/><Stat label="WORKER PROFILES" value={String(workers.length)} note="Cooperative directory" icon="♙"/><Stat label="VERIFIED WORKERS" value={String(workers.filter((row) => row.verified).length)} note="Visible to customers" icon="✓"/><Stat label="COMPLETED JOB VALUE" value={money(value)} note="Recorded booking value" icon="₹"/></div><div className="cc-two-col"><section className="cc-panel"><div className="cc-panel-head"><div><h2>Incoming requests</h2><p>Customer bookings waiting for allocation.</p></div><button className="cc-link" onClick={() => onNavigate('Allocation desk')}>Assign →</button></div>{waiting.slice(0,5).map((booking) => <BookingLine key={booking.id} booking={booking}/>)}{waiting.length === 0 && <Empty title="No requests waiting" text="New customer bookings will appear here."/>}</section><section className="cc-panel cc-sos-panel"><div className="cc-panel-head"><div><span className="cc-eyebrow">EMBEDDED MODALITY DEMO</span><h2>Co-op safety node</h2></div><span className="cc-badge">ESP32 concept</span></div><button className={'cc-sos-device ' + (sosActive ? 'active' : '')} onClick={onSos}><i/><strong>SOS</strong><small>CLICK TO TEST</small></button><p>{sosText}. Local UI simulation only; no ESP32 is connected.</p></section></div><section className="cc-panel"><div className="cc-panel-head"><div><h2>Cooperative tools</h2><p>Each shortcut opens a data view.</p></div></div><div className="cc-tool-grid"><button onClick={() => onNavigate('Workforce')}>♙<strong>Workforce</strong><small>Profiles and verification</small></button><button onClick={() => onNavigate('Demand insights')}>⌁<strong>Demand insights</strong><small>Actual booking counts</small></button><button onClick={() => onNavigate('Payments')}>₹<strong>Payment records</strong><small>75 / 10 / 15 allocation</small></button></div></section></div>
 }
 
-function Workforce({ workers, search, setSearch, onVerify, busy }: { workers: Worker[]; search: string; setSearch: (v: string) => void; onVerify: (worker: Worker) => void; busy: boolean }) {
-  return <div className="cc-stack"><div className="cc-search-panel"><label className="cc-search"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search worker, service or skill…"/></label><span className="cc-badge">{workers.length} profile(s)</span></div><div className="cc-worker-grid cc-large-grid">{workers.map((worker) => <article className="cc-worker-card" key={worker.profile_id}><div className="cc-worker-top"><span className="cc-worker-avatar">{initials(worker.display_name)}</span><div><strong>{worker.display_name}</strong><small>{worker.service_categories.join(' · ')}</small><span className={worker.verified ? 'cc-verified' : 'cc-unverified'}>{worker.verified ? '✓ Verified' : '○ Pending verification'}</span></div><b>★ {Number(worker.rating || 0).toFixed(1)}</b></div><p>{worker.bio || worker.skills.join(' · ') || 'No summary provided.'}</p><div className="cc-worker-meta"><span>{worker.experience_years} years</span><span>{money(Number(worker.hourly_rate))}</span><span>{worker.jobs_completed} jobs</span></div><div className="cc-worker-skills">{worker.skills.map((skill) => <i key={skill}>{skill}</i>)}</div><button className={'cc-button ' + (worker.verified ? 'cc-secondary' : 'cc-primary')} disabled={busy} onClick={() => onVerify(worker)}>{worker.verified ? 'Remove verification' : 'Verify worker'}</button></article>)}</div>{workers.length === 0 && <Empty title="No worker profiles yet" text="A worker must sign in once; an admin must activate the worker role and create the worker profile using the onboarding SQL in the repository."/>}</div>
+function Workforce({ workers, members, search, setSearch, onVerify, busy }: { workers: Worker[]; members: UserProfile[]; search: string; setSearch: (v: string) => void; onVerify: (worker: Worker) => void; busy: boolean }) {
+  return <div className="cc-stack"><div className="cc-search-panel"><label className="cc-search"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search worker, service or skill…"/></label><span className="cc-badge">{workers.length} profile(s)</span></div><div className="cc-worker-grid cc-large-grid">{workers.map((worker) => { const member=members.find((row)=>row.id===worker.profile_id); return <article className="cc-worker-card" key={worker.profile_id}><div className="cc-worker-top"><span className="cc-worker-avatar">{initials(worker.display_name)}</span><div><strong>{worker.display_name}</strong><small>{member?.email || 'Email unavailable'}</small><small>{member?.phone || 'Phone not provided'} · {member?.address || worker.service_area || 'Address not provided'}</small><small>{worker.service_categories.join(' · ')}</small><span className={worker.verified ? 'cc-verified' : 'cc-unverified'}>{worker.verified ? '✓ Verified' : '○ Pending verification'}</span></div><b>★ {Number(worker.rating || 0).toFixed(1)}</b></div><p>{worker.bio || worker.skills.join(' · ') || 'No summary provided.'}</p><div className="cc-worker-meta"><span>{worker.experience_years} years</span><span>{money(Number(worker.hourly_rate))}</span><span>{worker.jobs_completed} jobs</span></div><div className="cc-worker-skills">{worker.skills.map((skill) => <i key={skill}>{skill}</i>)}</div><button className={'cc-button ' + (worker.verified ? 'cc-secondary' : 'cc-primary')} disabled={busy} onClick={() => onVerify(worker)}>{worker.verified ? 'Remove verification' : 'Verify worker'}</button></article>})}</div>{workers.length === 0 && <Empty title="No worker applications yet" text="Workers can apply from their Customer account using the Worker workspace switch."/>}</div>
+}
+function CustomerDirectory({members}:{members:UserProfile[]}) {
+ return <section className="cc-panel"><div className="cc-panel-head"><div><h2>Registered customers</h2><p>{members.length} customer account(s). Visible only to cooperative admins.</p></div></div>{members.map((member)=><div className="cc-booking-line" key={member.id}><span className="cc-worker-avatar">{initials(member.full_name||member.email)}</span><div className="cc-booking-main"><strong>{member.full_name||'Name not provided'}</strong><small>{member.email}</small><small>{member.phone||'Phone not provided'} · {member.address||'Address not provided'}</small></div></div>)}{members.length===0&&<Empty title="No customers found" text="Customer accounts appear after Google sign-in."/>}</section>
 }
 
 function AllocationDesk({ bookings, workers, choices, setChoice, onAssign, busy }: { bookings: Booking[]; workers: Worker[]; choices: Record<string,string>; setChoice: (id: string,v: string) => void; onAssign: (id: string,workerId: string) => void; busy: boolean }) {
@@ -397,6 +412,19 @@ function ProfileDialog({profile,role,worker,onClose,onSaved}:{profile:UserProfil
     setSaving(false);await onSaved()
   }
   return <div className="cc-modal-backdrop" onMouseDown={(event)=>{if(event.target===event.currentTarget)onClose()}}><section className="cc-modal"><div className="cc-modal-head"><div><span className="cc-eyebrow">ACCOUNT SETTINGS</span><h2>Your profile</h2><p>Your Google identity and saved details appear throughout your workspace.</p></div><button className="cc-modal-close" onClick={onClose}>×</button></div><form onSubmit={save}><div className="cc-profile-summary"><span className="cc-avatar">{initials(name || profile.email)}</span><div><strong>{profile.email}</strong><small>{roleName(role)} · Role managed by the cooperative</small></div></div><label>Display name<input value={name} onChange={(e)=>setName(e.target.value)} required/></label><label>Phone number<input value={phone} onChange={(e)=>setPhone(e.target.value)} placeholder="+91…"/></label><label>Service area / address<textarea value={address} onChange={(e)=>setAddress(e.target.value)} rows={2} placeholder="Locality or service address"/></label>{role==='worker'&&<div className="cc-worker-settings"><span className="cc-eyebrow">WORKER PROFILE</span><label>Service categories<input value={categories} onChange={(e)=>setCategories(e.target.value)} placeholder="Electrical, Plumbing"/></label><label>Skills<input value={skills} onChange={(e)=>setSkills(e.target.value)} placeholder="Wiring, Fan repair"/></label><div className="cc-form-grid"><label>Experience (years)<input type="number" min="0" value={experience} onChange={(e)=>setExperience(e.target.value)}/></label><label>Indicative rate (₹)<input type="number" min="0" value={rate} onChange={(e)=>setRate(e.target.value)}/></label></div><label>Availability<select value={availability} onChange={(e)=>setAvailability(e.target.value)}><option>Available</option><option>Available today</option><option>Available in 30 min</option><option>Unavailable</option></select></label><div className="cc-location-setting"><button type="button" className="cc-button cc-secondary" onClick={()=>void captureServiceLocation()} disabled={locationLoading}>{locationLoading?'Getting location…':serviceCoordinates.latitude==null?'⌖ Use my current location':'↻ Update service location'}</button><small>{serviceCoordinates.latitude==null?'Share an approximate location so customers can see how far away you are.':'Approximate service location is ready and will be saved with your profile.'}</small>{locationMessage&&<small className="cc-location-status">{locationMessage}</small>}</div><label>About you<textarea rows={3} value={bio} onChange={(e)=>setBio(e.target.value)}/></label><p className="cc-muted">Editing your profile does not grant verification. A cooperative administrator must verify the worker record.</p></div>}{error&&<div className="cc-alert cc-alert-error">{error}</div>}<div className="cc-modal-actions"><button type="button" className="cc-button cc-secondary" onClick={onClose}>Close</button><button className="cc-button cc-primary" disabled={saving}>{saving?'Saving…':'Save profile'}</button></div></form></section></div>
+}
+
+function WorkerRegistration({profile,onSubmitted}:{profile:UserProfile;onSubmitted:()=>Promise<void>}) {
+ const [name,setName]=useState(profile.full_name||''); const [phone,setPhone]=useState(profile.phone||''); const [address,setAddress]=useState(profile.address||''); const [categories,setCategories]=useState<string[]>([]); const [skills,setSkills]=useState(''); const [experience,setExperience]=useState(''); const [rate,setRate]=useState(''); const [availability,setAvailability]=useState('Available'); const [bio,setBio]=useState(''); const [saving,setSaving]=useState(false); const [error,setError]=useState('');
+ const toggle=(value:string)=>setCategories((current)=>current.includes(value)?current.filter((v)=>v!==value):[...current,value]);
+ const submit=async(event:FormEvent)=>{event.preventDefault();setSaving(true);setError('');
+  const {error:profileError}=await supabase.from('profiles').update({full_name:name.trim(),phone:phone.trim(),address:address.trim()}).eq('id',profile.id);
+  if(profileError){setError(profileError.message);setSaving(false);return}
+  const {error:workerError}=await supabase.from('worker_profiles').insert({profile_id:profile.id,display_name:name.trim(),service_categories:categories,skills:skills.split(',').map(v=>v.trim()).filter(Boolean),experience_years:Number(experience),hourly_rate:Number(rate),availability,service_area:address.trim(),bio,verified:false});
+  if(workerError){setError(workerError.message);setSaving(false);return}
+  setSaving(false);await onSubmitted();
+ };
+ return <section className="cc-panel"><div className="cc-panel-head"><div><span className="cc-eyebrow">WORKER APPLICATION</span><h2>Tell us about your work</h2><p>Submit your details for cooperative review. Your customer account stays active.</p></div></div><form className="cc-modal-form" onSubmit={submit}><div className="cc-form-grid"><label>Full name<input value={name} onChange={e=>setName(e.target.value)} required/></label><label>Phone number<input value={phone} onChange={e=>setPhone(e.target.value)} required/></label></div><label>Full address<input value={address} onChange={e=>setAddress(e.target.value)} placeholder="House / street / locality / city / PIN" required/></label><label>What work can you do? <span className="cc-muted">Select all that apply</span></label><div className="cc-worker-skills">{['Electrical','Plumbing','Cleaning','Carpentry','Repairs','Care'].map(v=><label key={v}><input type="checkbox" checked={categories.includes(v)} onChange={()=>toggle(v)}/>{v}</label>)}</div><label>Skills (comma separated)<input value={skills} onChange={e=>setSkills(e.target.value)} placeholder="Wiring, fan repair, pipe fitting" required/></label><div className="cc-form-grid"><label>Experience (years)<input type="number" min="0" max="60" value={experience} onChange={e=>setExperience(e.target.value)} required/></label><label>Expected rate (₹)<input type="number" min="0" value={rate} onChange={e=>setRate(e.target.value)} required/></label></div><label>Availability<select value={availability} onChange={e=>setAvailability(e.target.value)}><option>Available</option><option>Available today</option><option>Available in 30 min</option><option>Unavailable</option></select></label><label>About your experience<textarea rows={3} value={bio} onChange={e=>setBio(e.target.value)} required/></label>{error&&<div className="cc-alert cc-alert-error">{error}</div>}<button className="cc-button cc-primary" disabled={saving||categories.length===0}>{saving?'Submitting…':'Submit worker application'}</button></form></section>
 }
 
 function BookingDialog({worker,category,priority,busy,setPriority,onClose,onSubmit}:{worker:Worker|null;category:string;priority:boolean;busy:boolean;setPriority:(v:boolean)=>void;onClose:()=>void;onSubmit:(draft:{category:string;title:string;description:string;date:string;time:string;address:string;amount:number;priority:boolean})=>void}) {
