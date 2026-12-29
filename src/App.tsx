@@ -99,6 +99,9 @@ export default function App() {
   }, [role])
 
   useEffect(() => { void refreshData() }, [refreshData, profile.id, role])
+  useEffect(() => {
+    if (!navigation[role].some((item) => item.label === page)) setPage('Overview')
+  }, [role, page])
 
   const verifiedWorkers = useMemo(() => workers.filter((worker) => worker.verified), [workers])
   const visibleWorkers = useMemo(() => {
@@ -225,6 +228,7 @@ export default function App() {
             <span className="cc-network"><i /> Secure cooperative workspace</span>
             <button className="cc-icon-button" title="Notifications" onClick={() => notify('You are up to date. New bookings and assignments appear in this workspace.')}>♧</button>
             <button className="cc-profile-button" onClick={() => setProfileOpen(true)} title="Edit your profile">{avatar ? <img src={avatar} alt="" /> : <span className="cc-avatar">{initials(displayName)}</span>}<span><strong>{displayName}</strong><small>{email}</small></span><b>⌄</b></button>
+            {profile.role === 'admin' && role !== 'admin' && <button className="cc-signout" onClick={() => { setActiveRole('admin'); setPage('Overview') }}>Admin workspace</button>}
             {role !== 'admin' && <button className="cc-signout" onClick={() => { if (role === 'worker' && !window.confirm('Are you sure you want to continue to your Customer workspace?')) return; setActiveRole(role === 'customer' ? 'worker' : 'customer'); setPage('Overview') }}>{role === 'customer' ? 'Worker workspace' : 'Customer workspace'}</button>}
             <button className="cc-signout" onClick={() => void signOut()}>Sign out</button>
           </div>
